@@ -3386,7 +3386,7 @@
     const lendo = lendoAgora(statusAtual);
     if (pedido) {
       const minutos = (Date.now() - new Date(statusAtual.pedidoEm).getTime()) / 60000;
-      texto = minutos > 10
+      texto = minutos > 10 && p > 0
         ? '⚠ Pedido às ' + horaDe(statusAtual.pedidoEm) + ' e o computador de leitura não respondeu (está ligado?).'
         : 'Leitura pedida às ' + horaDe(statusAtual.pedidoEm) + ', aguardando o computador...';
     } else if (lendo) {
@@ -3398,7 +3398,7 @@
     $('statusLeitura').title = statusAtual.erro || '';
 
     // leitura automática parada: faixa vermelha bem visível para o conferente avisar o responsável
-    const semResposta = pedido && (Date.now() - new Date(statusAtual.pedidoEm).getTime()) / 60000 > 10;
+    const semResposta = pedido && p > 0 && (Date.now() - new Date(statusAtual.pedidoEm).getTime()) / 60000 > 10;
     const comErro = !pedido && !lendo && !!statusAtual.erro;
     const alerta = $('alertaLeitura');
     alerta.hidden = !(semResposta || comErro);
