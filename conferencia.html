@@ -195,6 +195,11 @@
   #alertaLeitura { margin: 8px 0; padding: 12px 16px; border-radius: 8px; background: var(--cor-erro-fundo); color: var(--cor-erro); border: 2px solid var(--cor-erro); font-size: 15px; line-height: 1.45; }
   #alertaLeitura strong { font-size: 16px; }
   #alertaLeitura small { display: block; margin-top: 4px; opacity: .85; }
+  .separar-docs { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 10px 0; }
+  .separar-docs label { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; border: 2px solid var(--cor-borda, #ccc); border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .separar-docs label.marcado { border-color: var(--cor-erro); background: var(--cor-erro-fundo); }
+  .separar-docs img { width: 100%; height: 120px; object-fit: contain; background: #fff; }
+  .separar-docs .pdf { height: 120px; display: flex; align-items: center; justify-content: center; font-size: 34px; }
   #aviso.erro { background: var(--cor-erro-fundo); color: var(--cor-erro); }
 
   .abas { display: flex; gap: 4px; }
@@ -709,6 +714,7 @@
     </div>
     <div class="rodape-painel">
       <button type="button" class="botao-principal" id="botaoBaixarProxima" hidden title="Dar baixa: a nota sai das pendências">✓ Baixar</button>
+      <button type="button" class="botao-sec" id="botaoSepararNota" hidden title="Vieram notas diferentes neste lançamento: os documentos marcados viram uma nota nova">✂ Separar em 2 notas</button>
       <button type="button" class="botao-excluir" id="botaoExcluirNota" hidden title="Só nota lançada à mão (financeiro ou conferente), enquanto o almoxarifado não respondeu">🗑 Excluir lançamento</button>
       <div class="aviso-modal" id="notaAviso"></div>
       <div class="botoes">
@@ -749,6 +755,28 @@
       <div class="modal-botoes">
         <button type="button" class="botao-principal" id="botaoCriarNota">Registrar nota</button>
         <button type="button" class="botao-sec" data-fechar="modalNovaNota">Cancelar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-fundo" id="modalSeparar" hidden>
+  <div class="modal estreita" role="dialog" aria-modal="true" aria-labelledby="separarTitulo">
+    <div class="modal-topo">
+      <h2 id="separarTitulo">✂ Separar em 2 notas</h2>
+      <button type="button" class="botao-fechar" data-fechar="modalSeparar" aria-label="Fechar">✕</button>
+    </div>
+    <div class="modal-corpo coluna">
+      <div class="resumo" id="separarResumo"></div>
+      <div class="separar-docs" id="separarDocs"></div>
+      <div class="grade-campos">
+        <div class="campo-modal"><label for="separarNF">NF da nota nova (se souber)</label><input type="text" id="separarNF" autocomplete="off"></div>
+        <div class="campo-modal"><label for="separarValor">Valor (R$)</label><input type="text" id="separarValor" inputmode="decimal" autocomplete="off"></div>
+      </div>
+      <div class="aviso-modal" id="separarAviso"></div>
+      <div class="modal-botoes">
+        <button type="button" class="botao-principal" id="botaoConfirmarSeparar">Separar</button>
+        <button type="button" class="botao-sec" data-fechar="modalSeparar">Cancelar</button>
       </div>
     </div>
   </div>
@@ -1696,7 +1724,7 @@
   let verOriginal = false;
   // guarda no cache a versão tratada (fotos) e a original
   async function guardarDocs(item, r) {
-    const entrada = { orig: { nota: r.nota, pedido: r.pedido }, ajustes: r.ajustes || {}, tratados: {}, nf: {}, nota: [], pedido: [] };
+    const entrada = { orig: { nota: r.nota, pedido: r.pedido }, notaIdx: r.notaIdx || null, ajustes: r.ajustes || {}, tratados: {}, nf: {}, nota: [], pedido: [] };
     await montarVista(entrada);
     cacheDocs[chaveItem(item)] = entrada;
     return entrada;
@@ -2193,6 +2221,7 @@
     $('notaTitulo').textContent = 'Conferência da nota Nº ' + item.id;
     atualizarBotaoImprimirNota();
     $('botaoExcluirNota').hidden = !item.podeExcluir;
+    $('botaoSepararNota').hidden = !(item.numFotos >= 2 && dados.pendentes.indexOf(item) !== -1);
     montarDivergencia(item);
     atualizarNavNota();
     $('notaSubtitulo').textContent = [item.fazenda || 'Sem fazenda', item.data, item.notaFiscal ? (item.comNf === 'Não' ? 'OS ' : 'NF ') + item.notaFiscal : '', item.fornecedor].filter(Boolean).join(' · ');
@@ -2932,6 +2961,56 @@
       .excluirLancamento(item.id, item.linha, motivo.trim(), 'Conferente');
   }
 
+  // Vieram notas diferentes no mesmo lançamento: os documentos marcados viram uma nota nova
+  function abrirSeparar() {
+    const item = notaItem;
+    if (!item) return;
+    const entrada = cacheDocs[chaveItem(item)];
+    if (!entrada || !entrada.orig.nota.length) { mostrarAvisoNota('Espere os documentos carregarem.', false); return; }
+    $('separarResumo').textContent = 'Nota Nº ' + item.id + ': marque os documentos da OUTRA nota. Eles vão para uma nota nova, com os mesmos dados do envio (fazenda, data, motorista, observação, resposta do almoxarifado). As duas notas passam pela leitura de novo; o que já foi digitado não muda.';
+    const caixa = $('separarDocs');
+    caixa.innerHTML = '';
+    entrada.orig.nota.forEach(function(src, i) {
+      const rot = criar('label', '');
+      const marca = criar('input');
+      marca.type = 'checkbox';
+      marca.value = entrada.notaIdx ? entrada.notaIdx[i] : i;
+      marca.onchange = function() { rot.classList.toggle('marcado', marca.checked); };
+      if (ehPdf(src)) rot.appendChild(criar('div', 'pdf', '📄'));
+      else { const im = criar('img'); im.src = src; im.alt = 'Documento ' + (i + 1); rot.appendChild(im); }
+      const linhaRot = criar('span', '');
+      linhaRot.appendChild(marca);
+      linhaRot.appendChild(document.createTextNode(' Documento ' + (i + 1)));
+      rot.appendChild(linhaRot);
+      caixa.appendChild(rot);
+    });
+    $('separarNF').value = '';
+    $('separarValor').value = '';
+    $('separarAviso').textContent = '';
+    $('modalSeparar').hidden = false;
+  }
+
+  function confirmarSeparar() {
+    const item = notaItem;
+    const posicoes = Array.prototype.map.call(document.querySelectorAll('#separarDocs input:checked'), function(c) { return Number(c.value); });
+    const aviso = $('separarAviso');
+    if (!posicoes.length) { aviso.textContent = 'Marque os documentos da outra nota.'; return; }
+    if (posicoes.length >= document.querySelectorAll('#separarDocs input').length) { aviso.textContent = 'Deixe ao menos um documento na nota Nº ' + item.id + '.'; return; }
+    const botao = $('botaoConfirmarSeparar');
+    botao.disabled = true;
+    aviso.textContent = 'Separando...';
+    google.script.run.withSuccessHandler(function(r) {
+      botao.disabled = false;
+      if (!r.ok) { aviso.textContent = r.mensagem; return; }
+      $('modalSeparar').hidden = true;
+      delete cacheDocs[chaveItem(item)];
+      fecharNota(true);
+      mostrarAviso('Nota Nº ' + item.id + ' separada: os documentos marcados viraram a nota Nº ' + r.novaId + '. As duas vão para a leitura.', true);
+      carregar();
+    }).withFailureHandler(function(e) { botao.disabled = false; aviso.textContent = 'Erro: ' + e.message; })
+      .separarNota(item.id, item.linha, posicoes, { notaFiscal: $('separarNF').value.trim(), valor: $('separarValor').value.trim() }, 'Conferente');
+  }
+
   function salvarCorrecao() {
     const campos = {};
     CAMPOS_MODAL.forEach(function(c) {
@@ -3318,6 +3397,8 @@
   $('inputAnexo').onchange = function() { enviarAnexos($('inputAnexo').files); };
   $('botaoSalvarCorrecao').onclick = salvarCorrecao;
   $('botaoExcluirNota').onclick = excluirNota;
+  $('botaoSepararNota').onclick = abrirSeparar;
+  $('botaoConfirmarSeparar').onclick = confirmarSeparar;
   $('botaoHistNota').onclick = function() {
     const item = notaItem;
     if (!item) return;
@@ -3343,7 +3424,7 @@
   document.querySelectorAll('[data-fechar]').forEach(function(b) {
     b.onclick = function() { if (b.dataset.fechar === 'modalNota') fecharNota(false); else $(b.dataset.fechar).hidden = true; };
   });
-  ['modalNota', 'modalNovaNota', 'modalEnvio'].forEach(function(id) {
+  ['modalNota', 'modalNovaNota', 'modalEnvio', 'modalSeparar'].forEach(function(id) {
     $(id).addEventListener('mousedown', function(e) { if (e.target === $(id)) { if (id === 'modalNota') fecharNota(false); else $(id).hidden = true; } });
   });
   document.addEventListener('keydown', function(e) {
