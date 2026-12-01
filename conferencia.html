@@ -163,6 +163,25 @@
   main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 22px 18px; max-width: 1900px; width: 100%; margin: 0 auto; }
 
   /* Números do resumo: uma linha discreta (até 30px); clicar filtra a lista */
+  .ind-secao { margin: 14px 0 6px; }
+  .ind-titulo { font-weight: 750; font-size: 14px; }
+  .ind-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .ind-tile { border: 1px solid var(--cor-borda); border-radius: 10px; padding: 10px 12px; background: var(--cor-cartao); }
+  .ind-tile.destaque { background: var(--cor-realce); border-color: #b8cfc0; }
+  .ind-tile.alerta .ind-numero { color: var(--cor-erro); }
+  .ind-rotulo { font-size: 12px; color: var(--cor-texto-suave); font-weight: 650; }
+  .ind-numero { font-size: 22px; font-weight: 800; margin-top: 2px; }
+  .ind-det { font-size: 11.5px; color: var(--cor-texto-suave); margin-top: 2px; }
+  .ind-rolagem { overflow-x: auto; }
+  .ind-tabela { width: 100%; font-size: 12.5px; border-collapse: collapse; }
+  .ind-tabela th { text-align: left; padding: 6px; border-bottom: 1px solid var(--cor-borda); color: var(--cor-texto-suave); white-space: nowrap; }
+  .ind-tabela td { padding: 6px; border-bottom: 1px solid var(--cor-borda); }
+  .ind-tabela td:first-child { font-weight: 700; }
+  .ind-tabela tr.total td { font-weight: 800; background: var(--cor-realce); }
+  .ind-pessoas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .ind-grupo { border: 1px solid var(--cor-borda); border-radius: 10px; padding: 10px 12px; }
+  .ind-grupo-nome { font-weight: 750; font-size: 13px; margin-bottom: 4px; }
+  .ind-pessoa { font-size: 13px; padding: 2px 0; }
   .cartoes { flex: none; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .cartao-num {
     height: 30px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px 0 9px;
@@ -2864,38 +2883,80 @@
     document.body.appendChild(fundo);
     fechar.onclick = function() { fundo.remove(); };
     fundo.addEventListener('mousedown', function(e) { if (e.target === fundo) fundo.remove(); });
-    const horas = function(h) { return h === null ? '—' : h < 24 ? h + ' h' : (Math.round(h / 24 * 10) / 10).toString().replace('.', ',') + ' dias'; };
+    const horas = function(h) { return h === null || h === undefined ? '—' : h < 24 ? h + ' h' : (Math.round(h / 24 * 10) / 10).toString().replace('.', ',') + ' dias'; };
+    const secao = function(titulo, dica) { const s = criar('div', 'ind-secao'); s.appendChild(criar('div', 'ind-titulo', titulo)); if (dica) s.appendChild(criar('div', 'sub', dica)); lista.appendChild(s); const g = criar('div', 'ind-grade'); lista.appendChild(g); return g; };
+    const tile = function(grade, rotulo, numero, detalhe, classe) { const t = criar('div', 'ind-tile' + (classe ? ' ' + classe : '')); t.appendChild(criar('div', 'ind-rotulo', rotulo)); t.appendChild(criar('div', 'ind-numero', String(numero))); if (detalhe) t.appendChild(criar('div', 'ind-det', detalhe)); grade.appendChild(t); };
+    const pct = function(a, b) { return b ? Math.round(a / b * 100) + '%' : '—'; };
+    const qtd = function(n, s) { return n + ' ' + s + (n === 1 ? '' : 's'); };
+    const NOME_PERFIL = { expedicao: 'Expedição', financeiro: 'Financeiro', almox: 'Almoxarifado', conferente: 'Conferente' };
+    const tabela = function(cab, linhas, total) {
+      const t = criar('table', 'ind-tabela');
+      const tr0 = document.createElement('tr');
+      cab.forEach(function(c) { tr0.appendChild(criar('th', '', c)); });
+      t.appendChild(tr0);
+      linhas.concat(total ? [total] : []).forEach(function(l, k) {
+        const tr = criar('tr', total && k === linhas.length ? 'total' : '');
+        l.forEach(function(v) { tr.appendChild(criar('td', '', String(v))); });
+        t.appendChild(tr);
+      });
+      const caixaT = criar('div', 'ind-rolagem'); caixaT.appendChild(t); lista.appendChild(caixaT);
+    };
     const carregarI = function() {
       lista.textContent = 'Carregando...';
       google.script.run.withSuccessHandler(function(r) {
         lista.innerHTML = '';
-        const tot = r.fazendas.reduce(function(s, f) { s.p += f.pendentes; s.v += f.valorPendente; s.l += f.lancadas; s.e += f.espontaneas; return s; }, { p: 0, v: 0, l: 0, e: 0 });
-        const cards = criar('div', 'cartoes');
-        cards.style.margin = '6px 0 10px';
-        [['Pendentes', tot.p + ' · ' + formatarValor(tot.v)], ['Lançadas desde ' + r.desde, tot.l], ['Enviadas pelo almoxarifado', tot.e], ['Duplicadas barradas', r.barradas], ['Notas juntadas', r.juntadas]].forEach(function(c) {
-          const b = criar('span', 'cartao-num');
-          b.appendChild(criar('span', 'rotulo', c[0]));
-          b.appendChild(criar('span', 'numero', String(c[1])));
-          cards.appendChild(b);
-        });
-        lista.appendChild(cards);
-        const t = document.createElement('table');
-        t.style.cssText = 'width:100%;font-size:12.5px;border-collapse:collapse';
-        const cab = ['Fazenda', 'Pendentes', 'R$ pendente', 'Aguardando almox.', 'Lançadas', 'Enviadas pelo almox.', 'Respostas', 'Tempo médio de resposta', 'Divergências'];
-        const tr0 = document.createElement('tr');
-        cab.forEach(function(c) { const th = criar('th', '', c); th.style.cssText = 'text-align:left;padding:6px;border-bottom:1px solid var(--cor-borda);color:var(--cor-texto-suave)'; tr0.appendChild(th); });
-        t.appendChild(tr0);
-        r.fazendas.forEach(function(f) {
-          const tr = document.createElement('tr');
-          [f.fazenda, f.pendentes, formatarValor(f.valorPendente), f.aguardando, f.lancadas, f.espontaneas, f.respostas, horas(f.tempoMedioHoras), f.divergencias].forEach(function(v, i) {
-            const td = criar('td', '', String(v));
-            td.style.cssText = 'padding:6px;border-bottom:1px solid var(--cor-borda)' + (i === 0 ? ';font-weight:700' : '');
-            tr.appendChild(td);
+        const L = r.lancadas;
+        let g = secao('Uso no período (desde ' + r.desde + ')', 'Notas que entraram no sistema, por quem lançou. Conta também as que depois foram excluídas.');
+        tile(g, 'Lançadas Expedição', L.expedicao);
+        tile(g, 'Lançadas Financeiro', L.financeiro);
+        tile(g, 'Lançadas Almoxarifado', L.almox);
+        tile(g, 'Lançadas Conferente', L.conferente, 'papel digitalizado');
+        tile(g, 'Lançadas Totais', L.total, '', 'destaque');
+        g = secao('Almoxarifado no período');
+        tile(g, 'Respondidas Almox', r.respondidas, 'respostas + enviadas por ele');
+        tile(g, 'Tempo de resposta (mediana)', horas(r.tempo.mediana), r.tempo.n ? 'média ' + horas(r.tempo.media) : '');
+        tile(g, 'Respondidas em até 1 dia', r.tempo.ate1dia === null ? '—' : r.tempo.ate1dia + '%', r.tempo.n ? 'de ' + r.tempo.n + ' respostas' : '');
+        g = secao('Leitura automática (IA) no período', 'Notas com documento que entraram no período.');
+        tile(g, 'Lidas pela IA', r.ia.lidas, 'de ' + r.ia.comDoc + ' com documento (' + pct(r.ia.lidas, r.ia.comDoc) + ')');
+        tile(g, 'Preencheram dados', r.ia.preencheram, pct(r.ia.preencheram, r.ia.comDoc) + ' das notas');
+        tile(g, 'Ilegíveis', r.ia.ilegiveis);
+        tile(g, 'Apontaram divergência', r.ia.divergencia);
+        tile(g, 'Separações pela leitura', r.ia.separacoes);
+        g = secao('Duplicidades evitadas no período');
+        tile(g, 'Envios barrados', r.duplicidades.barradas, 'arquivo repetido');
+        tile(g, 'Notas juntadas', r.duplicidades.juntadas);
+        g = secao('Situação agora');
+        tile(g, 'Pendentes', r.agora.pendentes, 'não baixadas');
+        tile(g, 'Aguardando almoxarifado', r.agora.aguardando);
+        tile(g, 'Divergentes', r.agora.divergentes, '', r.agora.divergentes ? 'alerta' : '');
+        tile(g, 'Possíveis duplicadas', r.agora.duplicadas, '', r.agora.duplicadas ? 'alerta' : '');
+
+        secao('Por fazenda');
+        const soma = { e: 0, f: 0, a: 0, c: 0, t: 0, r: 0, p: 0, ag: 0, d: 0, du: 0 };
+        tabela(['Fazenda', 'Exped.', 'Financ.', 'Almox.', 'Conf.', 'Total', 'Respondidas', 'Resposta (mediana)', 'Pendentes', 'Aguard. almox', 'Divergentes', 'Duplicadas'],
+          r.fazendas.map(function(f) {
+            soma.e += f.lancadas.expedicao; soma.f += f.lancadas.financeiro; soma.a += f.lancadas.almox; soma.c += f.lancadas.conferente; soma.t += f.lancadas.total;
+            soma.r += f.respondidas; soma.p += f.pendentes; soma.ag += f.aguardando; soma.d += f.divergentes; soma.du += f.duplicadas;
+            return [f.fazenda, f.lancadas.expedicao, f.lancadas.financeiro, f.lancadas.almox, f.lancadas.conferente, f.lancadas.total, f.respondidas, horas(f.tempo.mediana), f.pendentes, f.aguardando, f.divergentes, f.duplicadas];
+          }),
+          ['Total', soma.e, soma.f, soma.a, soma.c, soma.t, soma.r, horas(r.tempo.mediana), soma.p, soma.ag, soma.d, soma.du]);
+
+        secao('Por pessoa (no período)', 'Uso compartilhado: cada perfil com as pessoas que usaram. Lançadas = notas que a pessoa enviou; respondidas = respostas do almoxarifado.');
+        const grupos = {};
+        r.pessoas.forEach(function(p) { const k = NOME_PERFIL[p.perfil] + (p.fazenda ? ' · ' + p.fazenda : ''); (grupos[k] = grupos[k] || []).push(p); });
+        const caixaP = criar('div', 'ind-pessoas');
+        Object.keys(grupos).forEach(function(k) {
+          const bloco = criar('div', 'ind-grupo');
+          const lanc = grupos[k].reduce(function(s, p) { return s + p.lancadas; }, 0), resp = grupos[k].reduce(function(s, p) { return s + p.respondidas; }, 0);
+          bloco.appendChild(criar('div', 'ind-grupo-nome', k + ' — ' + [lanc ? qtd(lanc, 'lançada') : '', resp ? qtd(resp, 'respondida') : ''].filter(Boolean).join(' · ')));
+          grupos[k].forEach(function(p) {
+            bloco.appendChild(criar('div', 'ind-pessoa', p.nome + ': ' + [p.lancadas ? qtd(p.lancadas, 'lançada') : '', p.respondidas ? qtd(p.respondidas, 'respondida') : ''].filter(Boolean).join(' · ')));
           });
-          t.appendChild(tr);
+          caixaP.appendChild(bloco);
         });
-        lista.appendChild(t);
-        lista.appendChild(criar('div', 'sub', 'Tempo médio de resposta: da entrada da nota no sistema até a resposta do almoxarifado (não conta confirmação automática nem a do conferente). "Enviadas pelo almoxarifado": notas que o próprio almoxarifado lançou pelo portal.'));
+        if (!r.pessoas.length) caixaP.appendChild(criar('div', 'sub', 'Ninguém lançou ou respondeu no período.'));
+        lista.appendChild(caixaP);
+        lista.appendChild(criar('div', 'sub', 'Tempo de resposta: da entrada da nota até a resposta do almoxarifado (sem confirmação automática nem a do conferente). Mediana = metade das respostas saiu mais rápido que isso. Notas antigas da expedição sem "lançado por" aparecem como (sem nome).'));
       }).withFailureHandler(function(e) { lista.textContent = 'Erro: ' + e.message; }).getIndicadores(Number(sel.value));
     };
     sel.onchange = carregarI;
