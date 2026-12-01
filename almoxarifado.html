@@ -57,7 +57,7 @@
   .layout-nota { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(330px, 1fr); gap: 12px; align-items: start; }
   .layout-nota > .cartao, .coluna-form > .cartao { margin-bottom: 12px; }
   .visor { position: sticky; top: 10px; display: flex; flex-direction: column; gap: 8px; }
-  @media (max-width: 900px) { .layout-nota { grid-template-columns: 1fr; } .visor { position: static; } }
+  @media (max-width: 900px) { .layout-nota { grid-template-columns: minmax(0, 1fr); } .visor { position: static; } }
   .abas-docs { display: flex; gap: 6px; }
   .abas-docs button { border: 1.5px solid var(--cor-borda); background: var(--cor-cartao); color: var(--cor-texto-suave); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
   .abas-docs button.ativa { border-color: var(--cor-primaria); color: var(--cor-primaria); background: var(--cor-ok-fundo); }
@@ -184,6 +184,43 @@
     .tabela-notas tr { padding: 10px 8px; }
     .tabela-notas tbody tr:nth-child(even) { background: #f7f9f7; }
   }
+  /* ===== Botões mais fáceis de identificar: verde = responder/confirmar, laranja = devolver, amarelo = atenção, neutro = secundário ===== */
+  :root { --cor-laranja: #b8501c; --cor-laranja-fundo: #fdeee4; --cor-atencao: #8a5a00; --cor-atencao-fundo: #fff4d6; --cor-atencao-borda: #ef9f27; }
+  .botao-neutro { border: 1.5px solid var(--cor-borda); background: var(--cor-cartao); color: var(--cor-texto); border-radius: 10px; padding: 10px 14px; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .botao-neutro:hover { border-color: var(--cor-texto-suave); }
+  .acoes-topo .botao-neutro { padding: 11px 14px; }
+  .toggle button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 66px; justify-content: center; border-width: 2px; }
+  .toggle button .t { font-size: 16px; font-weight: 800; }
+  .toggle button .s { font-size: 12px; font-weight: 600; opacity: .85; }
+  .toggle button.sim { color: var(--cor-primaria-escura); }
+  .toggle button.outra { color: var(--cor-laranja); }
+  .toggle button.ativo.sim { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
+  .toggle button.ativo.outra { background: var(--cor-laranja); border-color: var(--cor-laranja); color: #fff; }
+  .rodape-salvar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px; background: var(--cor-cartao); border-top: 1px solid var(--cor-borda); margin: 14px -16px -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-radius: 0 0 12px 12px; }
+  .rodape-salvar .falta { flex: 1; font-size: 13px; font-weight: 700; color: var(--cor-erro); }
+  .rodape-salvar .falta.ok { color: var(--cor-primaria); }
+  .rodape-salvar .botao { flex: none; padding: 13px 18px; }
+  .cab-nota .forn { font-size: 20px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+  .cab-nota .linha { font-size: 15px; color: var(--cor-texto-suave); margin: 4px 0 10px; font-weight: 600; }
+  .cab-nota .linha b { color: var(--cor-texto); }
+  .faixa-devolvida { background: var(--cor-atencao-fundo); color: var(--cor-atencao); border: 1px solid var(--cor-atencao-borda); border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 700; margin-bottom: 12px; }
+  .barra-vista .botao-sec { border-color: var(--cor-borda); color: var(--cor-texto); }
+  #vistaMaisMenu { margin-left: auto; }
+  .vista-mais { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--cor-borda); }
+  .vista-mais .botao-sec { border-color: var(--cor-borda); color: var(--cor-texto); font-size: 13.5px; padding: 8px 12px; }
+  .tabela-notas tr.urgente td:first-child { box-shadow: inset 4px 0 0 var(--cor-laranja); }
+  .tabela-notas tr.devolvida td:first-child { box-shadow: inset 4px 0 0 var(--cor-atencao-borda); }
+  .tabela-notas .col-acao { text-align: right; white-space: nowrap; }
+  .botao-linha { border: none; background: var(--cor-primaria); color: #fff; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .botao-linha.ver { background: transparent; color: var(--cor-primaria); border: 1.5px solid var(--cor-borda); }
+  .chip.devolvida { background: var(--cor-atencao-fundo); color: var(--cor-atencao); }
+  .abas button.tem-devolvida { color: var(--cor-atencao); }
+  .abas button.tem-devolvida.ativa { background: var(--cor-atencao-fundo); color: var(--cor-atencao); }
+  @media (max-width: 720px) {
+    .tabela-notas td.col-acao { text-align: left; }
+    .tabela-notas td.col-acao::before { content: none; }
+    .botao-linha { width: 100%; padding: 11px; font-size: 14px; }
+  }
 </style>
 </head>
 <body>
@@ -217,8 +254,8 @@
 
   <section id="telaLista" hidden>
     <div class="acoes-topo" id="acoesPortal">
-      <button class="botao" id="botaoNovaNota">＋ Novo recebimento</button>
-      <button class="botao-sec" id="botaoSolicitar">❓ Chegou sem nota</button>
+      <button class="botao-neutro" id="botaoNovaNota">＋ Novo recebimento</button>
+      <button class="botao-neutro" id="botaoSolicitar">❓ Chegou sem nota</button>
     </div>
     <div class="linha-lista">
       <div class="abas" id="abas"></div>
@@ -228,7 +265,7 @@
       </div>
     </div>
     <div class="cartao" id="lista"></div>
-    <p class="dica">Clique numa nota para ver o documento e responder. Clique no título de uma coluna para ordenar. Você está como <b id="nomeAtual"></b> · <button class="link" id="trocarNome">trocar</button></p>
+    <p class="dica">Toque em "Responder" para ver o documento e responder. Clique no título de uma coluna para ordenar. Você está como <b id="nomeAtual"></b> · <button class="link" id="trocarNome">trocar</button></p>
   </section>
 
   <section id="telaNota" hidden>
@@ -236,6 +273,7 @@
       <button class="link" data-voltar>← Voltar à lista</button>
       <span class="dica" id="posicao"></span>
     </div>
+    <div class="faixa-devolvida" id="faixaDevolvida" hidden></div>
     <div class="faixa-urgente" id="faixaUrgente" hidden></div>
     <div class="layout-nota">
     <div class="cartao visor">
@@ -249,12 +287,13 @@
         <button type="button" class="botao-sec" id="vistaMenos" title="Diminuir">−</button>
         <span class="zoom-atual" id="vistaZoom">100%</span>
         <button type="button" class="botao-sec" id="vistaMais" title="Aumentar. Dois toques no documento também aumentam.">＋</button>
-        <button type="button" class="botao-sec" id="vistaAjustar" title="Voltar ao tamanho da tela">Ajustar</button>
-        <button type="button" class="botao-sec" id="vistaGirarEsq" title="Girar para a esquerda">⟲</button>
-        <button type="button" class="botao-sec" id="vistaGirarDir" title="Girar para a direita">⟳</button>
-        <a class="botao-sec" id="abrirPdf" target="_blank" hidden>📄 PDF original</a>
+        <button type="button" class="botao-sec" id="vistaMaisMenu" aria-expanded="false">⋯ Mais</button>
       </div>
-      <div class="linha-botoes">
+      <div class="vista-mais" id="vistaMaisOpcoes" hidden>
+        <button type="button" class="botao-sec" id="vistaAjustar" title="Voltar ao tamanho da tela">Ajustar à tela</button>
+        <button type="button" class="botao-sec" id="vistaGirarEsq" title="Girar para a esquerda">⟲ Girar</button>
+        <button type="button" class="botao-sec" id="vistaGirarDir" title="Girar para a direita">⟳ Girar</button>
+        <a class="botao-sec" id="abrirPdf" target="_blank" hidden>📄 PDF original</a>
         <button class="botao-sec" id="imprimirNota">🖨 Imprimir</button>
         <button class="botao-sec" id="botaoAnexarDoc">📎 Anexar documento</button>
       </div>
@@ -270,7 +309,11 @@
     </div>
     <div class="coluna-form">
     <div class="cartao">
-      <h2 style="margin:0 0 10px;font-size:17px" id="tituloNota"></h2>
+      <div class="cab-nota">
+        <div class="forn" id="cabFornecedor"></div>
+        <div class="linha" id="cabLinha"></div>
+      </div>
+      <h2 hidden id="tituloNota"></h2>
       <dl id="dadosNota"></dl>
     </div>
     <div class="cartao" id="formResposta">
@@ -278,8 +321,8 @@
       <div class="campo">
         <label class="req">A mercadoria chegou?</label>
         <div class="toggle">
-          <button type="button" class="sim" id="botaoSim">✓ Sim, recebi</button>
-          <button type="button" class="outra" id="botaoOutra">↩ Não é desta fazenda</button>
+          <button type="button" class="sim" id="botaoSim"><span class="t">✓ Recebi</span><span class="s">está aqui na fazenda</span></button>
+          <button type="button" class="outra" id="botaoOutra"><span class="t">↩ Não é daqui</span><span class="s">é de outra fazenda</span></button>
         </div>
       </div>
       <div id="camposRecebido" hidden>
@@ -310,7 +353,10 @@
         <textarea id="campoObs" placeholder="Algo diferente do esperado? Faltou item, avaria..."></textarea>
       </div>
       <div class="erro-form" id="erroForm" hidden></div>
-      <button class="botao" id="botaoSalvar" style="width:100%">Salvar e ir para a próxima</button>
+      <div class="rodape-salvar">
+        <span class="falta" id="faltaForm"></span>
+        <button class="botao" id="botaoSalvar">Salvar e próxima ▶</button>
+      </div>
     </div>
     </div>
     </div>
@@ -456,12 +502,13 @@
   /* ---------- Lista ---------- */
   function situacaoDe(item) {
     if (item.baixada) return 'baixada';
-    return item.resposta ? 'respondida' : 'responder';
+    if (item.resposta) return 'respondida';
+    return item.devolvida ? 'devolvida' : 'responder';
   }
 
   function rotuloSituacao(item) {
     const r = item.resposta;
-    if (!r) return ['pendente', 'Aguardando você'];
+    if (!r) return item.devolvida ? ['devolvida', '↩ Devolvida pelo conferente'] : ['pendente', 'Aguardando você'];
     if (r.situacao === 'Recebido') return ['recebido', '✓ Recebido ' + dataBR(r.dataRecebimento)];
     if (r.situacao === 'Outra fazenda') return ['nao', '↩ Não é desta fazenda'];
     return ['nao', '✗ Não chegou'];
@@ -473,13 +520,14 @@
   }
 
   function desenharAbas() {
-    const contagem = { responder: 0, respondida: 0, baixada: 0 };
+    const contagem = { responder: 0, devolvida: 0, respondida: 0, baixada: 0 };
     dados.itens.forEach(i => { contagem[situacaoDe(i)]++; });
+    if (abaAtual === 'devolvida' && !contagem.devolvida) abaAtual = 'responder';
     const abas = $('abas');
     abas.innerHTML = '';
-    [['responder', 'A responder'], ['respondida', 'Respondidas']].forEach(par => {
-      // as baixadas não aparecem para o almoxarifado (processo encerrado)
-      const b = criar('button', abaAtual === par[0] ? 'ativa' : '', par[1] + ' (' + contagem[par[0]] + ')');
+    // as baixadas não aparecem para o almoxarifado (processo encerrado); "Devolvidas" só quando houver
+    [['responder', 'A responder'], ['devolvida', '↩ Devolvidas'], ['respondida', 'Respondidas']].filter(par => par[0] !== 'devolvida' || contagem.devolvida).forEach(par => {
+      const b = criar('button', (abaAtual === par[0] ? 'ativa' : '') + (par[0] === 'devolvida' ? ' tem-devolvida' : ''), par[1] + ' (' + contagem[par[0]] + ')');
       b.onclick = () => { abaAtual = par[0]; mostrarLista(); };
       abas.appendChild(b);
     });
@@ -514,7 +562,8 @@
     ['motorista', 'Motorista', i => normalizar(i.motorista)],
     ['origem', 'Veio de', i => normalizar(i.origem)],
     ['docs', 'Docs', i => i.numDocs + i.numPedido],
-    ['situacao', 'Situação', i => rotuloSituacao(i)[1]]
+    ['situacao', 'Situação', i => rotuloSituacao(i)[1]],
+    ['acao', '', i => 0]
   ];
   let ordemLista = null; // { chave, desc } quando a pessoa clica num título
   const ehOs = i => i.comNf === 'Não'; // "Com NF: Não" = OS; Sim ou em branco = NF
@@ -538,7 +587,7 @@
     tabela.appendChild(document.createElement('thead')).appendChild(cab);
     const corpo = tabela.appendChild(document.createElement('tbody'));
     itens.forEach(item => {
-      const tr = criar('tr', item.urgencia ? 'urgente' : '');
+      const tr = criar('tr', item.devolvida && !item.resposta ? 'devolvida' : item.urgencia ? 'urgente' : '');
       const td = (texto, classe, rotulo) => { const c = criar('td', classe || '', texto); if (rotulo) c.dataset.rotulo = rotulo; tr.appendChild(c); return c; };
       td(String(item.id), 'nowrap num-id', 'Nº');
       td(item.data, 'nowrap');
@@ -558,6 +607,8 @@
       sit.appendChild(criar('span', 'chip ' + r[0], r[1]));
       if (item.notaPedida) sit.appendChild(criar('span', 'sub', '⏳ esperando o conferente anexar a nota'));
       if (item.urgencia) sit.appendChild(criar('span', 'sub', item.urgencia));
+      const acao = td('', 'col-acao');
+      acao.appendChild(criar('button', 'botao-linha' + (item.resposta || item.baixada ? ' ver' : ''), item.resposta || item.baixada ? 'Ver ▶' : 'Responder ▶'));
       tr.onclick = () => abrirNota(item);
       corpo.appendChild(tr);
     });
@@ -588,11 +639,23 @@
     const i = visiveis.indexOf(item);
     $('tituloNota').textContent = item.aguardandoNota ? 'Recebido sem nota' : 'NF/OS ' + (item.notaFiscal || '(sem número)');
     $('posicao').textContent = i === -1 ? '' : (i + 1) + ' de ' + visiveis.length;
+    $('faixaDevolvida').hidden = !(item.devolvida && !item.resposta);
+    $('faixaDevolvida').textContent = '↩ ' + (item.devolvida || '');
+    $('cabFornecedor').textContent = item.aguardandoNota ? 'Recebido sem nota' : (item.fornecedor || 'Fornecedor a confirmar');
+    const cab = $('cabLinha');
+    cab.innerHTML = '';
+    [[ehOs(item) ? 'OS' : 'NF', item.notaFiscal || '(sem número)'], ['', item.valor !== null ? moeda(item.valor) : ''], ['', item.motorista || '']].filter(p => p[1]).forEach((p, k) => {
+      if (k) cab.appendChild(document.createTextNode(' · '));
+      if (p[0]) cab.appendChild(document.createTextNode(p[0] + ' '));
+      cab.appendChild(criar('b', '', p[1]));
+    });
+    $('vistaMaisOpcoes').hidden = true;
+    $('vistaMaisMenu').setAttribute('aria-expanded', 'false');
     $('faixaUrgente').hidden = !item.urgencia;
     $('faixaUrgente').textContent = '⚑ Urgente (pedido do financeiro): ' + item.urgencia;
     const dl = $('dadosNota');
     dl.innerHTML = '';
-    dadosDaNota(item).forEach(par => { if (!par[1]) return; dl.appendChild(criar('dt', '', par[0])); dl.appendChild(criar('dd', '', par[1])); });
+    dadosDaNota(item).forEach(par => { if (!par[1] || ['Fornecedor', 'NF/OS', 'Valor', 'Motorista'].indexOf(par[0]) !== -1) return; dl.appendChild(criar('dt', '', par[0])); dl.appendChild(criar('dd', '', par[1])); });
 
     // formulário
     const r = item.resposta;
@@ -615,6 +678,7 @@
     $('botaoAnexarDoc').hidden = !ehPortal() || item.baixada;
     $('blocoAnexo').hidden = true;
     atualizarSituacao();
+    atualizarFalta();
     const bloqueada = item.baixada;
     ['botaoSim', 'botaoOutra', 'campoData', 'campoSc', 'campoSemSc', 'campoMotivo', 'semNota', 'campoFrota', 'campoObs', 'botaoSalvar', 'botaoHoje'].forEach(id => { $(id).disabled = bloqueada; });
     if (!bloqueada) atualizarSemSc('campo');
@@ -803,6 +867,21 @@
     $('botaoOutra').classList.toggle('ativo', situacao === 'Outra fazenda');
     $('camposRecebido').hidden = situacao !== 'Recebido';
     $('rotuloObs').textContent = situacao === 'Outra fazenda' ? 'De qual fazenda é? (se souber)' : 'Observações';
+    atualizarFalta();
+  }
+
+  // Mostra no rodapé o que ainda falta (o conferente do almoxarifado preenche tudo; nada vem sugerido)
+  function atualizarFalta() {
+    const falta = [];
+    if (!situacao) falta.push('dizer se chegou');
+    else if (situacao === 'Recebido') {
+      if (!$('campoData').value) falta.push('data');
+      if ($('campoSemSc').checked ? $('campoMotivo').value.trim().length < MIN_MOTIVO : !$('campoSc').value.trim()) falta.push($('campoSemSc').checked ? 'motivo sem SC' : 'SC');
+      if (!$('campoFrota').value.trim()) falta.push('frota');
+    }
+    const el = $('faltaForm');
+    el.className = 'falta' + (falta.length ? '' : ' ok');
+    el.textContent = atual && atual.baixada ? '' : falta.length ? 'Falta: ' + falta.join(', ') : '✓ Pronto para salvar';
   }
 
   function erroEm(caixa, msg, campo) {
@@ -872,12 +951,14 @@
     if (situacao === 'Recebido') item.notaPedida = envio.semNota;
     const rotulo = 'NF/OS ' + (item.notaFiscal || '(sem número)') + ' (Nº ' + item.id + ')';
     const proxima = visiveis.find(x => x !== item && !x.resposta && !x.baixada);
-    if (!proxima) { mostrarLista(); aviso('Gravando a resposta... Nenhuma outra nota esperando resposta.', true); }
-    else { abrirNota(proxima); aviso('Gravando a resposta da ' + rotulo + '... Próxima nota:', true); }
+    const faltam = () => dados.itens.filter(x => !x.resposta && !x.baixada).length;
+    const textoFaltam = () => { const n = faltam(); return n ? ' Faltam ' + n + ' para responder.' : ' Tudo respondido 👍'; };
+    if (!proxima) { mostrarLista(); aviso('Gravando a resposta...' + textoFaltam(), true); }
+    else { abrirNota(proxima); aviso('Gravando a resposta da ' + rotulo + '...' + textoFaltam(), true); }
     try {
       const r = await api('almoxResponder', envio);
       item.resposta.em = r.em;
-      aviso('Salvo ✓ ' + rotulo + (proxima && atual === proxima ? '. Próxima nota:' : '.'), true);
+      aviso('✓ Salvo ' + rotulo + '.' + textoFaltam(), true);
     } catch (e) {
       item.resposta = antes.resposta;
       item.notaPedida = antes.notaPedida;
@@ -1070,6 +1151,10 @@
   $('campoSemSc').onchange = () => atualizarSemSc('campo');
   $('nnSemSc').onchange = () => atualizarSemSc('nn');
   $('botaoSalvar').onclick = salvar;
+  ['campoData', 'campoSc', 'campoMotivo', 'campoFrota'].forEach(id => { $(id).addEventListener('input', atualizarFalta); });
+  $('campoSemSc').addEventListener('change', atualizarFalta);
+  $('botaoHoje').addEventListener('click', atualizarFalta);
+  $('vistaMaisMenu').onclick = () => { const o = $('vistaMaisOpcoes'); o.hidden = !o.hidden; $('vistaMaisMenu').setAttribute('aria-expanded', String(!o.hidden)); };
   $('botaoAnexarDoc').onclick = () => { $('anexoArquivos').value = ''; $('erroAnexo').hidden = true; $('blocoAnexo').hidden = false; };
   $('cancelarAnexo').onclick = () => { $('blocoAnexo').hidden = true; };
   $('botaoEnviarAnexo').onclick = enviarAnexo;
