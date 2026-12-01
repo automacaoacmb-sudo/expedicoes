@@ -197,6 +197,9 @@
   #alertaLeitura small { display: block; margin-top: 4px; opacity: .85; }
   .separar-docs { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 10px 0; }
   .separar-docs label { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; border: 2px solid var(--cor-borda, #ccc); border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .separar-docs label.bloqueado { opacity: .45; cursor: not-allowed; }
+  .sugestao-sep { margin: 6px 0; padding: 0; list-style: none; }
+  .sugestao-sep li { padding: 4px 0; font-weight: 600; }
   .separar-docs label.marcado { border-color: var(--cor-erro); background: var(--cor-erro-fundo); }
   .separar-docs img { width: 100%; height: 120px; object-fit: contain; background: #fff; }
   .separar-docs .pdf { height: 120px; display: flex; align-items: center; justify-content: center; font-size: 34px; }
@@ -714,7 +717,7 @@
     </div>
     <div class="rodape-painel">
       <button type="button" class="botao-principal" id="botaoBaixarProxima" hidden title="Dar baixa: a nota sai das pendências">✓ Baixar</button>
-      <button type="button" class="botao-sec" id="botaoSepararNota" hidden title="Vieram notas diferentes neste lançamento: os documentos marcados viram uma nota nova">✂ Separar em 2 notas</button>
+      <button type="button" class="botao-sec" id="botaoSepararNota" hidden title="Vieram notas diferentes neste lançamento? A leitura separa">✂ Separar notas</button>
       <button type="button" class="botao-excluir" id="botaoExcluirNota" hidden title="Só nota lançada à mão (financeiro ou conferente), enquanto o almoxarifado não respondeu">🗑 Excluir lançamento</button>
       <div class="aviso-modal" id="notaAviso"></div>
       <div class="botoes">
@@ -767,17 +770,23 @@
       <button type="button" class="botao-fechar" data-fechar="modalSeparar" aria-label="Fechar">✕</button>
     </div>
     <div class="modal-corpo coluna">
-      <div class="resumo" id="separarResumo"></div>
-      <div class="separar-docs" id="separarDocs"></div>
-      <div class="grade-campos">
-        <div class="campo-modal"><label for="separarNF">NF da nota nova (se souber)</label><input type="text" id="separarNF" autocomplete="off"></div>
-        <div class="campo-modal"><label for="separarValor">Valor (R$)</label><input type="text" id="separarValor" inputmode="decimal" autocomplete="off"></div>
+      <div id="separarEscolha">
+        <div class="resumo">A leitura olha os documentos de novo e separa as notas sozinha. Se ela não tiver certeza, a nota aparece em "Com divergência" com a sugestão para você confirmar com um clique.</div>
+        <div class="modal-botoes">
+          <button type="button" class="botao-principal" id="botaoPedirSeparacao">✂ Pedir à leitura para separar</button>
+          <button type="button" class="botao-sec" data-fechar="modalSeparar">Cancelar</button>
+        </div>
+        <button type="button" class="botao-limpar" id="botaoSepararManual">Prefiro separar manualmente</button>
+      </div>
+      <div id="separarManualCaixa" hidden>
+        <div class="resumo" id="separarResumo"></div>
+        <div class="separar-docs" id="separarDocs"></div>
+        <div class="modal-botoes">
+          <button type="button" class="botao-principal" id="botaoConfirmarSeparar">Separar</button>
+          <button type="button" class="botao-sec" data-fechar="modalSeparar">Cancelar</button>
+        </div>
       </div>
       <div class="aviso-modal" id="separarAviso"></div>
-      <div class="modal-botoes">
-        <button type="button" class="botao-principal" id="botaoConfirmarSeparar">Separar</button>
-        <button type="button" class="botao-sec" data-fechar="modalSeparar">Cancelar</button>
-      </div>
     </div>
   </div>
 </div>
@@ -2221,7 +2230,7 @@
     $('notaTitulo').textContent = 'Conferência da nota Nº ' + item.id;
     atualizarBotaoImprimirNota();
     $('botaoExcluirNota').hidden = !item.podeExcluir;
-    $('botaoSepararNota').hidden = !(item.numFotos >= 2 && dados.pendentes.indexOf(item) !== -1);
+    $('botaoSepararNota').hidden = !(item.numFotos >= 2 && dados.pendentes.indexOf(item) !== -1 && item.statusLeitura !== 'Aguardando' && !item.sugestaoSeparacao);
     montarDivergencia(item);
     atualizarNavNota();
     $('notaSubtitulo').textContent = [item.fazenda || 'Sem fazenda', item.data, item.notaFiscal ? (item.comNf === 'Não' ? 'OS ' : 'NF ') + item.notaFiscal : '', item.fornecedor].filter(Boolean).join(' · ');
@@ -2725,6 +2734,12 @@
   function montarDivergencia(item) {
     const caixa = $('notaDivergencia');
     caixa.innerHTML = '';
+    if (!item.conferido && item.sugestaoSeparacao) { caixa.hidden = false; montarSugestaoSeparacao(item, caixa); return; }
+    if (!item.conferido && item.pedidoSeparacao && item.statusLeitura === 'Aguardando') {
+      caixa.hidden = false;
+      caixa.appendChild(criar('div', '', '⏳ Pedido de separação enviado: aguardando a leitura (alguns minutos). Ela separa sozinha ou mostra aqui a sugestão para você confirmar.'));
+      return;
+    }
     const a = item.almox || {};
     if (!item.conferido && ehOficinaItem(item) && (!a.situacao || !a.frota || faltaNfOficina(item))) {
       caixa.hidden = false;
@@ -2962,12 +2977,42 @@
   }
 
   // Vieram notas diferentes no mesmo lançamento: os documentos marcados viram uma nota nova
-  function abrirSeparar() {
+  function abrirSeparar(manual) {
     const item = notaItem;
     if (!item) return;
+    $('separarAviso').textContent = '';
+    $('separarEscolha').hidden = !!manual;
+    $('separarManualCaixa').hidden = !manual;
+    $('modalSeparar').hidden = false;
+    if (manual) montarSepararManual();
+  }
+
+  function pedirSeparacao() {
+    const item = notaItem;
+    const botao = $('botaoPedirSeparacao');
+    botao.disabled = true;
+    $('separarAviso').textContent = 'Enviando para a leitura...';
+    google.script.run.withSuccessHandler(function(r) {
+      botao.disabled = false;
+      if (!r.ok) { $('separarAviso').textContent = r.mensagem; return; }
+      $('modalSeparar').hidden = true;
+      atualizarNotaAberta(r.item);
+      mostrarAvisoNota('Pedido enviado: a leitura vai separar em alguns minutos (a nota fica em "Aguardando leitura").', true);
+    }).withFailureHandler(function(e) { botao.disabled = false; $('separarAviso').textContent = 'Erro: ' + e.message; })
+      .pedirSeparacaoLeitura(item.id, item.linha, 'Conferente');
+  }
+
+  function atualizarNotaAberta(itemNovo) {
+    substituirItem(itemNovo); desenhar();
+    const novo = dados.pendentes.filter(function(i) { return String(i.id) === String(itemNovo.id); })[0];
+    if (novo && $('modalNota').hidden === false) { notaItem = novo; montarDadosNota(); montarDivergencia(novo); atualizarNavNota(); $('botaoSepararNota').hidden = true; }
+  }
+
+  function montarSepararManual() {
+    const item = notaItem;
     const entrada = cacheDocs[chaveItem(item)];
-    if (!entrada || !entrada.orig.nota.length) { mostrarAvisoNota('Espere os documentos carregarem.', false); return; }
-    $('separarResumo').textContent = 'Nota Nº ' + item.id + ': marque os documentos da OUTRA nota. Eles vão para uma nota nova, com os mesmos dados do envio (fazenda, data, motorista, observação, resposta do almoxarifado). As duas notas passam pela leitura de novo; o que já foi digitado não muda.';
+    if (!entrada || !entrada.orig.nota.length) { $('separarAviso').textContent = 'Espere os documentos carregarem.'; return; }
+    $('separarResumo').textContent = 'Nota Nº ' + item.id + ': marque os documentos da OUTRA nota (pelo menos um documento fica nesta). Eles viram uma nota nova com os mesmos dados do envio; a leitura preenche NF e valor das duas em alguns minutos.';
     const caixa = $('separarDocs');
     caixa.innerHTML = '';
     entrada.orig.nota.forEach(function(src, i) {
@@ -2975,7 +3020,7 @@
       const marca = criar('input');
       marca.type = 'checkbox';
       marca.value = entrada.notaIdx ? entrada.notaIdx[i] : i;
-      marca.onchange = function() { rot.classList.toggle('marcado', marca.checked); };
+      marca.onchange = function() { rot.classList.toggle('marcado', marca.checked); limitarSelecao(); };
       if (ehPdf(src)) rot.appendChild(criar('div', 'pdf', '📄'));
       else { const im = criar('img'); im.src = src; im.alt = 'Documento ' + (i + 1); rot.appendChild(im); }
       const linhaRot = criar('span', '');
@@ -2984,10 +3029,57 @@
       rot.appendChild(linhaRot);
       caixa.appendChild(rot);
     });
-    $('separarNF').value = '';
-    $('separarValor').value = '';
-    $('separarAviso').textContent = '';
-    $('modalSeparar').hidden = false;
+    if (entrada.orig.nota.length < 2) $('separarAviso').textContent = 'Esta nota tem um documento só: não dá para separar manualmente. Peça à leitura (ela separa páginas de um PDF).';
+  }
+
+  // sempre fica ao menos um documento na nota original
+  function limitarSelecao() {
+    const todas = document.querySelectorAll('#separarDocs input');
+    const marcadas = document.querySelectorAll('#separarDocs input:checked').length;
+    Array.prototype.forEach.call(todas, function(c) {
+      const travar = !c.checked && marcadas >= todas.length - 1;
+      c.disabled = travar;
+      c.parentNode.parentNode.classList.toggle('bloqueado', travar);
+    });
+  }
+
+  // Divergência "várias notas": a sugestão da leitura com os botões de decisão
+  function montarSugestaoSeparacao(item, caixa) {
+    const s = item.sugestaoSeparacao;
+    caixa.appendChild(criar('div', '', '✂ A leitura encontrou ' + s.notas.length + ' notas neste lançamento, mas não teve certeza para separar sozinha. Sugestão:'));
+    const lista = criar('ul', 'sugestao-sep');
+    s.notas.forEach(function(n, k) {
+      const c = n.campos || {};
+      lista.appendChild(criar('li', '', 'Nota ' + (k + 1) + ': NF ' + (c.notaFiscal || '?') + (Number(c.valor) > 0 ? ' · ' + formatarValor(c.valor) : '') + (c.fornecedor ? ' · ' + c.fornecedor : '') + ' · documento ' + (n.pos || []).map(function(p) { return p + 1; }).join(', ')));
+    });
+    caixa.appendChild(lista);
+    const linhaB = criar('div', 'troca-fazenda');
+    const sim = criar('button', 'botao-docs', '✓ Separar como a leitura sugeriu');
+    const nao = criar('button', 'botao-sec', 'É uma nota só');
+    const man = criar('button', 'botao-limpar', 'Separar manualmente');
+    [sim, nao, man].forEach(function(b) { b.type = 'button'; linhaB.appendChild(b); });
+    sim.onclick = function() {
+      sim.disabled = nao.disabled = true;
+      google.script.run.withSuccessHandler(function(r) {
+        if (!r.ok) { sim.disabled = nao.disabled = false; mostrarAvisoNota(r.mensagem, false); return; }
+        delete cacheDocs[chaveItem(item)];
+        fecharNota(true);
+        mostrarAviso('Nota Nº ' + item.id + ' separada: ' + (r.novas.length ? 'nova(s) nota(s) Nº ' + r.novas.join(', Nº ') : '') + ', já preenchidas pela leitura.', true);
+        carregar();
+      }).withFailureHandler(function(e) { sim.disabled = nao.disabled = false; mostrarAvisoNota('Erro: ' + e.message, false); })
+        .aplicarSeparacaoSugerida(item.id, item.linha, 'Conferente');
+    };
+    nao.onclick = function() {
+      sim.disabled = nao.disabled = true;
+      google.script.run.withSuccessHandler(function(r) {
+        if (!r.ok) { sim.disabled = nao.disabled = false; mostrarAvisoNota(r.mensagem, false); return; }
+        atualizarNotaAberta(r.item);
+        mostrarAvisoNota('Ok: fica uma nota só. Complete os dados que faltarem.', true);
+      }).withFailureHandler(function(e) { sim.disabled = nao.disabled = false; mostrarAvisoNota('Erro: ' + e.message, false); })
+        .descartarSeparacao(item.id, item.linha, 'Conferente');
+    };
+    man.onclick = function() { abrirSeparar(true); };
+    caixa.appendChild(linhaB);
   }
 
   function confirmarSeparar() {
@@ -3005,10 +3097,10 @@
       $('modalSeparar').hidden = true;
       delete cacheDocs[chaveItem(item)];
       fecharNota(true);
-      mostrarAviso('Nota Nº ' + item.id + ' separada: os documentos marcados viraram a nota Nº ' + r.novaId + '. As duas vão para a leitura.', true);
+      mostrarAviso('Nota Nº ' + item.id + ' separada: os documentos marcados viraram a nota Nº ' + r.novaId + '. A leitura preenche as duas em alguns minutos.', true);
       carregar();
     }).withFailureHandler(function(e) { botao.disabled = false; aviso.textContent = 'Erro: ' + e.message; })
-      .separarNota(item.id, item.linha, posicoes, { notaFiscal: $('separarNF').value.trim(), valor: $('separarValor').value.trim() }, 'Conferente');
+      .separarNota(item.id, item.linha, posicoes, {}, 'Conferente');
   }
 
   function salvarCorrecao() {
@@ -3397,7 +3489,9 @@
   $('inputAnexo').onchange = function() { enviarAnexos($('inputAnexo').files); };
   $('botaoSalvarCorrecao').onclick = salvarCorrecao;
   $('botaoExcluirNota').onclick = excluirNota;
-  $('botaoSepararNota').onclick = abrirSeparar;
+  $('botaoSepararNota').onclick = function() { abrirSeparar(false); };
+  $('botaoPedirSeparacao').onclick = pedirSeparacao;
+  $('botaoSepararManual').onclick = function() { abrirSeparar(true); };
   $('botaoConfirmarSeparar').onclick = confirmarSeparar;
   $('botaoHistNota').onclick = function() {
     const item = notaItem;
