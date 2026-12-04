@@ -1090,6 +1090,7 @@
     desenharCartoes();
     desenharCabecalho();
     atualizarLista();
+    agendarPreCarga();
   }
 
   // Cartões do topo: números do dia; clicar filtra a lista (clicar de novo volta a todas).
@@ -1829,17 +1830,128 @@
     return paginas;
   }
 
-  function buscarDocs(item) {
-    if (cacheDocs[chaveItem(item)]) return Promise.resolve(cacheDocs[chaveItem(item)]);
+  // ---------- arquivos guardados no navegador: abrir a mesma nota de novo é na hora ----------
+  const BancoDocs = (function() {
+    let banco = null;
+    const abrir = function() {
+      if (banco) return banco;
+      banco = new Promise(function(res) {
+        try {
+          const r = indexedDB.open('conferencia-docs', 1);
+          r.onupgradeneeded = function() { r.result.createObjectStore('arq'); r.result.createObjectStore('uso'); };
+          r.onsuccess = function() { res(r.result); };
+          r.onerror = function() { res(null); };
+        } catch (e) { res(null); }
+      });
+      return banco;
+    };
+    const pedir = function(loja, id) {
+      return abrir().then(function(db) {
+        if (!db) return null;
+        return new Promise(function(res) {
+          try { const g = db.transaction(loja).objectStore(loja).get(id); g.onsuccess = function() { res(g.result === undefined ? null : g.result); }; g.onerror = function() { res(null); }; } catch (e) { res(null); }
+        });
+      });
+    };
+    let gravados = 0;
+    return {
+      ler: function(id) { return pedir('arq', id); },
+      tem: function(id) { return pedir('uso', id).then(function(t) { return t !== null; }); },
+      gravar: function(id, d) {
+        if (!d) return Promise.resolve();
+        return abrir().then(function(db) {
+          if (!db) return;
+          try { const tx = db.transaction(['arq', 'uso'], 'readwrite'); tx.objectStore('arq').put(d, id); tx.objectStore('uso').put(Date.now(), id); } catch (e) { /* sem espaço: segue sem guardar */ }
+          if (++gravados % 20 === 0) podar(db);
+        });
+      }
+    };
+    // guarda no máximo 500 arquivos: apaga os gravados há mais tempo
+    function podar(db) {
+      try {
+        const lista = [];
+        const c = db.transaction('uso').objectStore('uso').openCursor();
+        c.onsuccess = function(e) {
+          const cur = e.target.result;
+          if (cur) { lista.push([cur.key, cur.value]); cur.continue(); return; }
+          if (lista.length <= 500) return;
+          lista.sort(function(a, b) { return a[1] - b[1]; });
+          const tx = db.transaction(['arq', 'uso'], 'readwrite');
+          lista.slice(0, lista.length - 500).forEach(function(x) { tx.objectStore('arq').delete(x[0]); tx.objectStore('uso').delete(x[0]); });
+        };
+      } catch (e) { /* ignora */ }
+    }
+  })();
+
+  function pedirArquivos(ids) {
     return new Promise(function(res, rej) {
-      google.script.run
-        .withSuccessHandler(function(r) {
-          if (!r.ok) { rej(new Error(r.mensagem)); return; }
-          guardarDocs(item, r).then(res, rej);
-        })
-        .withFailureHandler(rej)
-        .getDocumentosLancamento(item.id, item.linha);
+      google.script.run.withSuccessHandler(function(r) { if (!r || !r.ok) rej(new Error((r && r.mensagem) || 'Não consegui buscar os documentos.')); else res(r.arquivos || {}); })
+        .withFailureHandler(rej).getArquivosConferencia(ids);
     });
+  }
+
+  // Documentos de uma nota no formato de antes ({ nota, notaIdx, pedido, ajustes }): o que já está no navegador
+  // não vem do servidor; o 1º documento que falta vem sozinho (aparece logo) e o resto vem junto.
+  async function buscarPorIds(item, reg) {
+    const ids = item.docIds;
+    const todos = ids.nota.concat(ids.pedido);
+    const tem = {};
+    for (const id of todos) { const d = await BancoDocs.ler(id); if (d) tem[id] = d; }
+    const avisar = function() {
+      const primeiro = ids.nota.map(function(id) { return tem[id]; }).filter(Boolean)[0];
+      if (primeiro && reg.ouvintes.length) { const fs = reg.ouvintes; reg.ouvintes = []; fs.forEach(function(f) { try { f(primeiro); } catch (e) { /* ignora */ } }); }
+    };
+    const guardar = function(arqs) { Object.keys(arqs).forEach(function(id) { if (arqs[id]) { tem[id] = arqs[id]; BancoDocs.gravar(id, arqs[id]); } }); };
+    let faltam = todos.filter(function(id) { return !tem[id]; });
+    if (faltam.length && ids.nota.length && !tem[ids.nota[0]]) {
+      guardar(await pedirArquivos([ids.nota[0]]));
+      faltam = faltam.filter(function(id) { return id !== ids.nota[0]; });
+    }
+    avisar();
+    const lotes = [];
+    for (let i = 0; i < faltam.length; i += 4) lotes.push(faltam.slice(i, i + 4));
+    (await Promise.all(lotes.map(pedirArquivos))).forEach(guardar);
+    const montar = function(lista) { const docs = [], pos = []; lista.forEach(function(id, i) { if (tem[id]) { docs.push(tem[id]); pos.push(i); } }); return { docs: docs, pos: pos }; };
+    const n = montar(ids.nota), p = montar(ids.pedido);
+    return { ok: true, nota: n.docs, notaIdx: n.pos, pedido: p.docs, ajustes: item.ajustes || {} };
+  }
+
+  function buscarAntigo(item) {
+    return new Promise(function(res, rej) {
+      google.script.run.withSuccessHandler(function(r) { if (!r.ok) rej(new Error(r.mensagem)); else res(r); })
+        .withFailureHandler(rej).getDocumentosLancamento(item.id, item.linha);
+    });
+  }
+
+  // uma busca por nota de cada vez: quem pede a mesma nota (abrir + pré-carregar) espera a mesma busca
+  const buscando = {};
+  function buscarDocs(item, aoPrimeiro) {
+    const k = chaveItem(item);
+    if (cacheDocs[k]) return Promise.resolve(cacheDocs[k]);
+    if (buscando[k]) { if (aoPrimeiro) buscando[k].ouvintes.push(aoPrimeiro); return buscando[k].p; }
+    const reg = { ouvintes: aoPrimeiro ? [aoPrimeiro] : [] };
+    reg.p = (item.docIds ? buscarPorIds(item, reg) : buscarAntigo(item))
+      .then(function(r) { return guardarDocs(item, r); })
+      .finally(function() { delete buscando[k]; });
+    buscando[k] = reg;
+    return reg.p;
+  }
+
+  // Ao abrir a lista: busca em segundo plano os arquivos das primeiras notas da aba (um lote por vez)
+  let preCargaTimer = null;
+  function agendarPreCarga() {
+    clearTimeout(preCargaTimer);
+    preCargaTimer = setTimeout(async function() {
+      let lista;
+      try { lista = calcularVisiveis(false).filter(function(x) { return x.docIds; }).slice(0, 8); } catch (e) { return; }
+      for (const x of lista) {
+        const faltam = [];
+        for (const id of x.docIds.nota.concat(x.docIds.pedido)) if (!(await BancoDocs.tem(id))) faltam.push(id);
+        for (let i = 0; i < faltam.length; i += 4) {
+          try { const arqs = await pedirArquivos(faltam.slice(i, i + 4)); Object.keys(arqs).forEach(function(id) { BancoDocs.gravar(id, arqs[id]); }); } catch (e) { return; }
+        }
+      }
+    }, 2500);
   }
 
   // Botão da linha: imprime todos os documentos da nota (carimbo na 1ª página) e o pedido, se houver. Não dá baixa.
@@ -2445,21 +2557,23 @@
     if (!item.numFotos && !item.numPedido) { mostrarDocs(); return; }
     if (cacheDocs[chaveItem(item)]) { docsAtuais = docsDaVista(cacheDocs[chaveItem(item)]); mostrarDocs(); precarregarProximos(item); return; }
     area.textContent = 'Carregando documentos...';
-    google.script.run
-      .withSuccessHandler(function(r) {
-        if (notaItem !== item) return;
-        if (!r.ok) { area.textContent = r.mensagem; return; }
-        const chaves = Object.keys(cacheDocs);
-        if (chaves.length >= 5) delete cacheDocs[chaves[0]];
-        guardarDocs(item, r).then(function(entrada) {
-          if (notaItem !== item) return;
-          docsAtuais = docsDaVista(entrada);
-          mostrarDocs();
-          precarregarProximos(item);
-        });
-      })
-      .withFailureHandler(function(erro) { if (notaItem === item) area.textContent = 'Erro ao carregar: ' + erro.message; })
-      .getDocumentosLancamento(item.id, item.linha);
+    const chaves = Object.keys(cacheDocs);
+    if (chaves.length >= 8) delete cacheDocs[chaves[0]];
+    let mostrouPrevia = false;
+    buscarDocs(item, function(primeiro) {
+      // prévia: o 1º documento já aparece enquanto os outros chegam
+      if (notaItem !== item || abaDoc !== 'nota' || cacheDocs[chaveItem(item)]) return;
+      mostrouPrevia = true;
+      docsAtuais = { nota: [primeiro], pedido: [] };
+      mostrarDocs();
+    }).then(function(entrada) {
+      if (notaItem !== item) return;
+      const doc = docIndice;
+      docsAtuais = docsDaVista(entrada);
+      mostrarDocs();
+      if (mostrouPrevia && doc > 0 && docsAtuais[abaDoc][doc]) mostrarDoc(doc);
+      precarregarProximos(item);
+    }).catch(function(erro) { if (notaItem === item) area.textContent = 'Erro ao carregar: ' + erro.message; });
   }
 
   function atualizarAbasDocs() {
@@ -2592,6 +2706,7 @@
     google.script.run.withSuccessHandler(async function(r) {
       if (!r.ok) { mostrarAvisoNota(r.mensagem, false); return; }
       entrada.ajustes = r.ajustes;
+      item.ajustes = r.ajustes;
       if (campo === 'tratar') { await montarVista(entrada); if (notaItem === item) { docsAtuais = entrada; mostrarDocs(); if (aba === abaDoc) mostrarDoc(indice); } }
       else atualizarBotoesDoc();
       mostrarAvisoNota(campo === 'tratar' ? (valor ? 'Imagem tratada ✓ (vale para a impressão)' : 'Voltou ao original ✓') : (valor ? 'Carimbo ligado neste documento ✓' : 'Carimbo desligado neste documento ✓'), true);
