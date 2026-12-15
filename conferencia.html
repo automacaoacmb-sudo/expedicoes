@@ -1532,6 +1532,14 @@
       obs ? 'Obs.: ' + (obs.length > 220 ? obs.slice(0, 220) + '…' : obs) : ''].filter(Boolean);
   }
 
+  // observações do financeiro que saem do lado esquerdo do carimbo (só quando há carimbo)
+  function obsFinDe(item) {
+    return (item.obsFinanceiro || []).map(function(o) {
+      const t = String(o.texto || '').replace(/\s+/g, ' ').trim();
+      return (o.nome ? o.nome + ': ' : '') + (t.length > 300 ? t.slice(0, 300) + '…' : t);
+    }).filter(Boolean);
+  }
+
   function legendaDe(item, pedido) {
     return (pedido ? 'Pedido de compra · ' : '') + (item.fazenda || 'Sem fazenda') + ' · ' + item.data + (item.notaFiscal ? ' · NF/OS ' + item.notaFiscal : '') + (item.sc ? ' · SC ' + item.sc : '') + (item.fornecedor ? ' · ' + item.fornecedor : '');
   }
@@ -1600,7 +1608,19 @@
         largCarimbo = Math.min(maxLarg, largCarimbo + 22);
         altCarimbo = blocos.reduce(function(s, b) { return s + b.tam + 3; }, 0) + 14;
       }
-      const rodape = Math.max(altCarimbo, leg ? 10 : 0);
+      // observação do financeiro: quadro à esquerda, separado do carimbo (só quando há carimbo)
+      let linhasObs = [], altObs = 0, largObs = 0;
+      if (altCarimbo && p.obsFin && p.obsFin.length) {
+        const maxLargObs = Math.min(260, W - 2 * M - largCarimbo - 14);
+        linhasObs.push({ texto: 'OBS. FINANCEIRO', fonte: negrito, tam: 9 });
+        p.obsFin.forEach(function(t) {
+          quebrarLinhas(textoPdf(t), normal, 8, maxLargObs - 16).forEach(function(l) { linhasObs.push({ texto: l, fonte: normal, tam: 8 }); });
+        });
+        if (linhasObs.length > 9) { linhasObs = linhasObs.slice(0, 9); linhasObs[8].texto = linhasObs[8].texto.replace(/.{0,3}$/, '...'); }
+        largObs = maxLargObs;
+        altObs = linhasObs.reduce(function(s, b) { return s + b.tam + 3; }, 0) + 12;
+      }
+      const rodape = Math.max(altCarimbo, altObs + (altObs && leg ? 12 : 0), leg ? 10 : 0);
       const areaAlt = H - 2 * M - (rodape ? rodape + 6 : 0);
       const areaLarg = W - 2 * M;
       const esc = Math.min(areaLarg / imagem.width, areaAlt / imagem.height);
@@ -1619,10 +1639,21 @@
           cy -= 3;
         });
       }
+      if (altObs) {
+        const cinza = PDFLib.rgb(0.15, 0.15, 0.15);
+        pag.drawRectangle({ x: M, y: M, width: largObs, height: altObs, borderColor: cinza, borderWidth: 1, color: PDFLib.rgb(1, 1, 1) });
+        let oy = M + altObs - 6;
+        linhasObs.forEach(function(b) {
+          oy -= b.tam;
+          pag.drawText(b.texto, { x: M + 8, y: oy, size: b.tam, font: b.fonte, color: cinza });
+          oy -= 3;
+        });
+      }
       if (leg) {
         const largLeg = W - 2 * M - (altCarimbo ? largCarimbo + 10 : 0);
-        quebrarLinhas(leg, normal, 7, largLeg).slice(0, 3).reverse().forEach(function(l, i) {
-          pag.drawText(l, { x: M, y: M + 2 + i * 9, size: 7, font: normal, color: PDFLib.rgb(0.27, 0.27, 0.27) });
+        const baseLeg = altObs ? M + altObs + 3 : M + 2; // com o quadro do financeiro, a identificação fica logo acima dele
+        quebrarLinhas(leg, normal, 7, largLeg).slice(0, altObs ? 1 : 3).reverse().forEach(function(l, i) {
+          pag.drawText(l, { x: M, y: baseLeg + i * 9, size: 7, font: normal, color: PDFLib.rgb(0.27, 0.27, 0.27) });
         });
       }
     }
@@ -1823,7 +1854,7 @@
         const imgs = ehPdf(src) ? await pdfParaImagens(src) : [src];
         const comCarimbo = carimbo && await deveCarimbar(docs, aba, i);
         imgs.forEach(function(p, k) {
-          paginas.push({ src: p, carimbo: comCarimbo && k === 0 ? carimbo : null, legenda: comLegenda && !paginas.length ? legendaDe(item, false) : (comLegenda ? '' : undefined) });
+          paginas.push({ src: p, carimbo: comCarimbo && k === 0 ? carimbo : null, obsFin: comCarimbo && k === 0 ? obsFinDe(item) : null, legenda: comLegenda && !paginas.length ? legendaDe(item, false) : (comLegenda ? '' : undefined) });
         });
       }
     }
@@ -2776,7 +2807,7 @@
     const item = notaItem;
     const entradaDoc = cacheDocs[chaveItem(item)];
     const carimbo = entradaDoc && await deveCarimbar(entradaDoc, abaDoc, docIndice) ? carimboDe(item) : null;
-    await imprimirPaginas(legendaDe(item, abaDoc === 'pedido'), paginas.map(function(p, k) { return { src: p, carimbo: k === 0 ? carimbo : null }; }));
+    await imprimirPaginas(legendaDe(item, abaDoc === 'pedido'), paginas.map(function(p, k) { return { src: p, carimbo: k === 0 ? carimbo : null, obsFin: k === 0 && carimbo ? obsFinDe(item) : null }; }));
     if (abaDoc === 'nota' && !item.conferido) registrarImpressao(item);
   }
 
