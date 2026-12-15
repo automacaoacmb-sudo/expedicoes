@@ -60,6 +60,20 @@
   .sub { display: block; font-size: 11.5px; color: var(--cor-texto-suave); margin-top: 2px; }
   .sub.alerta { color: var(--cor-erro); font-weight: 700; }
   .sub.urgente { color: #c2410c; font-weight: 700; }
+  .sub.grupo { color: #1d4ed8; font-weight: 700; }
+  .cartao-num.grupos { color: #1d4ed8; border-color: #c7d6f5; }
+  .cartao-num.grupos.ativo { background: #eaf0fd; border-color: #8aa8e8; }
+  #painelGrupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .grupo-card { border: 1.5px solid #c7d6f5; border-radius: 10px; padding: 9px 12px; background: var(--cor-cartao); font-size: 13px; }
+  .grupo-card.ativo { border-color: #1d4ed8; background: #f3f6fe; }
+  .grupo-card .gt { font-weight: 800; color: #1d4ed8; }
+  .grupo-card .go { color: var(--cor-texto); margin: 2px 0 6px; overflow-wrap: anywhere; }
+  .grupo-card .barra-prog { height: 7px; background: #e5e9f2; border-radius: 99px; overflow: hidden; margin: 4px 0; }
+  .grupo-card .barra-prog span { display: block; height: 100%; background: #2f7d55; }
+  .grupo-card .gs { color: var(--cor-texto-suave); font-size: 12px; }
+  .grupo-card .gb { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+  .grupo-card .gb button { font-size: 12px; padding: 4px 9px; }
+  .grupo-card.vencido .gt::after { content: " · vencido"; color: #b91c1c; }
   .botao-urgencia { display: block; margin-top: 4px; border: none; background: none; color: #c2410c; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
   .botao-urgencia:disabled { opacity: 0.5; }
   .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
@@ -242,11 +256,13 @@
       <span class="info" id="info"></span>
       <span class="selecao" id="barraSelecao" hidden>
         <b id="contaSelecao"></b>
+        <button class="botao-sec" id="botaoAgrupar" style="color:#1d4ed8;border-color:#8aa8e8">▦ Agrupar</button>
         <button class="botao-sec urgente" id="botaoUrgenciaLote">⚑ Pedir urgência</button>
         <button class="botao-sec" id="botaoTirarUrgenciaLote">Tirar urgência</button>
         <button class="link-sec" id="botaoLimparSelecao">limpar seleção</button>
       </span>
     </div>
+    <div id="painelGrupos" hidden></div>
     <div class="tabela-wrap">
       <table>
         <thead id="cabecalho"></thead>
@@ -313,6 +329,8 @@
   const CLASSE = { 'Nota solicitada': 'e-faltam', 'Aguardando leitura': 'e-aguardando', 'Faltam dados': 'e-faltam', 'Aguardando almoxarifado': 'e-enviada', 'Fazenda errada': 'e-aguardando', 'Confirmada pelo almoxarifado': 'e-confirmada', 'Divergência': 'e-divergencia', 'Baixada': 'e-baixada' };
 
   let itens = [];
+  let grupos = []; // grupos ativos do financeiro (com andamento), vindos do servidor
+  let filtroGrupos = false, filtroGrupo = 0; // atalho "Grupos" e o grupo aberto
   let fazendas = [];
   let processo = null;
   let urlsBlob = [];
@@ -336,12 +354,13 @@
   let jaMostrou = false;
   async function carregar() {
     const guardada = !jaMostrou ? lsGet('exp_fin_lista') : null;
-    if (guardada && guardada.itens) { itens = guardada.itens; fazendas = guardada.fazendas || []; atualizandoLista = true; desenhar(); }
+    if (guardada && guardada.itens) { itens = guardada.itens; fazendas = guardada.fazendas || []; grupos = guardada.grupos || []; atualizandoLista = true; desenhar(); }
     try {
       const r = await api('finLista', { token: chave });
       lsSet('exp_fin_lista', r);
       itens = r.itens;
       fazendas = r.fazendas;
+      grupos = r.grupos || [];
       jaMostrou = true;
       atualizandoLista = false;
       desenhar();
@@ -430,6 +449,8 @@
         ativo: abaFin === 'pendentes' && etapa === 'Confirmada pelo almoxarifado', acao: porEtapa('Confirmada pelo almoxarifado') },
       { rotulo: '⚑ Urgentes', numero: pend.filter(i => i.urgencia).length, classe: 'urgente', semBolha: true,
         ativo: abaFin === 'pendentes' && filtroUrgentes, acao: () => { filtroUrgentes = true; } },
+      { rotulo: '▦ Grupos', numero: grupos.filter(g => !g.concluido).length, classe: 'grupos', semBolha: true,
+        ativo: abaFin === 'pendentes' && filtroGrupos, acao: () => { filtroGrupos = true; filtroGrupo = 0; } },
       { rotulo: 'Baixadas', numero: itens.length - pend.length, classe: 'azul', ativo: abaFin === 'baixadas', acao: () => { abaFin = 'baixadas'; } }
     ];
     const caixa = $('cartoes');
@@ -443,7 +464,7 @@
       b.onclick = () => {
         // um clique = só este filtro; clicar no que já está ativo volta para todas as pendentes
         const jaAtivo = c.ativo;
-        abaFin = 'pendentes'; $('filtroEtapa').value = ''; filtroUrgentes = false; filtroDuplicadas = false;
+        abaFin = 'pendentes'; $('filtroEtapa').value = ''; filtroUrgentes = false; filtroDuplicadas = false; filtroGrupos = false; filtroGrupo = 0;
         if (!jaAtivo) c.acao();
         desenhar();
       };
@@ -471,7 +492,9 @@
     const etapa = $('filtroEtapa').value;
     const minhas = $('soMinhas').checked;
     const ativos = COLUNAS.filter(c => c.chave && (filtros[c.chave] || '').trim()).map(c => [c, normalizar(filtros[c.chave].trim())]);
-    const daAba = itens.filter(i => (i.etapa === 'Baixada') === (abaFin === 'baixadas'));
+    const notasDosGrupos = new Set([].concat.apply([], grupos.filter(g => filtroGrupo ? g.n === filtroGrupo : !g.concluido).map(g => g.notas)));
+    const daAba = filtroGrupos ? itens.filter(i => notasDosGrupos.has(String(i.id))) : itens.filter(i => (i.etapa === 'Baixada') === (abaFin === 'baixadas'));
+    desenharGrupos();
     $('contaPendentes').textContent = itens.filter(i => i.etapa !== 'Baixada').length;
     $('contaBaixadas').textContent = itens.filter(i => i.etapa === 'Baixada').length;
     desenharCartoes();
@@ -527,6 +550,7 @@
       else if (a.situacao) tdEtapa.appendChild(criar('span', 'sub alerta', a.situacao + (a.obs ? ' · ' + a.obs : '')));
       if (i.scDivergente) tdEtapa.appendChild(criar('span', 'sub alerta', 'SC informada diferente da declarada'));
       if (i.urgencia) tdEtapa.appendChild(criar('span', 'sub urgente', '⚑ Urgente: ' + i.urgencia));
+      if (i.grupo) tdEtapa.appendChild(criar('span', 'sub grupo', '▦ Grupo ' + i.grupo));
       if (i.duplicadaDe.length) tdEtapa.appendChild(criar('span', 'sub duplicada', '⚠ possível duplicada de #' + i.duplicadaDe.join(', #') + ' (o conferente verifica)'));
       tr.appendChild(tdEtapa);
       tr.appendChild(celulaObsFin(i));
@@ -535,7 +559,11 @@
       const b = criar('button', pronto ? 'botao' : 'botao-sec', pronto ? '🖨 Processo' : 'Ver');
       b.onclick = () => abrirProcesso(i);
       tdAcao.appendChild(b);
-      if (!pronto) {
+      if (!pronto && i.grupo && filtroGrupo === i.grupo) {
+        const t = criar('button', 'link-sec', 'tirar do grupo');
+        t.onclick = () => tirarDoGrupo(i);
+        tdAcao.appendChild(t);
+      } else if (!pronto && !i.grupo) {
         const u = criar('button', 'botao-urgencia', i.urgencia ? 'Tirar urgência' : '⚑ Pedir urgência');
         u.title = i.urgencia ? 'Tirar o destaque de urgência' : 'Destaca a nota para o conferente e para o almoxarifado';
         u.onclick = () => alternarUrgencia(i, u);
@@ -577,11 +605,7 @@
   }
 
   async function alternarUrgencia(i, botao) {
-    let motivo = '';
-    if (!i.urgencia) {
-      motivo = window.prompt('Por que é urgente? (opcional, ex.: vence amanhã)', '');
-      if (motivo === null) return;
-    }
+    const motivo = '';
     botao.disabled = true;
     try {
       const r = await api('finUrgencia', { token: chave, id: i.id, linha: i.linha, nome: nome(), motivo: motivo, cancelar: !!i.urgencia });
@@ -598,11 +622,7 @@
   async function urgenciaEmLote(cancelar) {
     const alvo = itens.filter(i => selecionadas.has(chaveDe(i)) && i.etapa !== 'Baixada' && (cancelar ? i.urgencia : !i.urgencia));
     if (!alvo.length) { aviso(cancelar ? 'Nenhuma das selecionadas está com urgência.' : 'Todas as selecionadas já estão com urgência.', false); return; }
-    let motivo = '';
-    if (!cancelar) {
-      motivo = window.prompt('Pedir urgência para ' + alvo.length + ' nota(s). Por que é urgente? (opcional, ex.: vence amanhã)', '');
-      if (motivo === null) return;
-    }
+    const motivo = '';
     ['botaoUrgenciaLote', 'botaoTirarUrgenciaLote'].forEach(id => { $(id).disabled = true; });
     const falhas = [];
     for (let k = 0; k < alvo.length; k++) {
@@ -621,6 +641,140 @@
       selecionadas.clear();
     }
     desenhar();
+  }
+
+  // ---------- Grupos: o financeiro organiza as pendências em bloco (data limite + observação) ----------
+  const dataBR = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+  const hojeIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+
+  function desenharGrupos() {
+    const painel = $('painelGrupos');
+    painel.hidden = !(abaFin === 'pendentes' && filtroGrupos);
+    if (painel.hidden) return;
+    painel.innerHTML = '';
+    const ativos = grupos.filter(g => !g.concluido), concluidos = grupos.filter(g => g.concluido);
+    if (!ativos.length && !concluidos.length) { painel.appendChild(criar('div', 'sub', 'Nenhum grupo. Marque notas na lista e clique em "▦ Agrupar".')); return; }
+    const cartao = g => {
+      const c = g.contagem;
+      const prontas = c.confirmadas + c.baixadas;
+      const card = criar('div', 'grupo-card' + (filtroGrupo === g.n ? ' ativo' : '') + (!g.concluido && g.limite && g.limite < hojeIso() ? ' vencido' : ''));
+      card.appendChild(criar('div', 'gt', 'Grupo ' + g.n + (g.limite ? ' · até ' + dataBR(g.limite) : '') + ' · ' + g.por));
+      if (g.obs) card.appendChild(criar('div', 'go', g.obs));
+      const barra = criar('div', 'barra-prog'); const enche = criar('span'); enche.style.width = (c.total ? Math.round(prontas / c.total * 100) : 0) + '%'; barra.appendChild(enche); card.appendChild(barra);
+      const partes = [prontas + ' de ' + c.total + ' confirmadas' + (c.baixadas ? ' (' + c.baixadas + ' baixadas)' : '')];
+      if (c.aguardando) partes.push(c.aguardando + ' aguardando almox (' + Object.keys(g.aguardandoPorFazenda).map(f => f + ' ' + g.aguardandoPorFazenda[f]).join(', ') + ')');
+      if (c.divergencia) partes.push(c.divergencia + ' com divergência');
+      if (c.faltam) partes.push(c.faltam + ' faltam dados / leitura');
+      if (c.sumidas) partes.push(c.sumidas + ' excluída(s)/juntada(s)');
+      card.appendChild(criar('div', 'gs', partes.join(' · ')));
+      const bt = criar('div', 'gb');
+      const ver = criar('button', 'botao-sec', filtroGrupo === g.n ? 'Ver todos os grupos' : 'Ver notas');
+      ver.onclick = () => { filtroGrupo = filtroGrupo === g.n ? 0 : g.n; desenhar(); };
+      bt.appendChild(ver);
+      if (!g.concluido) {
+        const ed = criar('button', 'botao-sec', 'Data / observação');
+        ed.onclick = () => editarGrupo(g);
+        const df = criar('button', 'link-sec', 'desfazer grupo');
+        df.onclick = () => desfazerGrupo(g);
+        bt.appendChild(ed); bt.appendChild(df);
+      }
+      card.appendChild(bt);
+      return card;
+    };
+    ativos.sort((a, b) => (a.limite || '9') < (b.limite || '9') ? -1 : 1).forEach(g => painel.appendChild(cartao(g)));
+    if (concluidos.length) {
+      const d = document.createElement('details');
+      d.style.gridColumn = '1 / -1';
+      d.appendChild(criar('summary', 'sub', 'Concluídos (' + concluidos.length + '): todas as notas baixadas'));
+      const caixa = criar('div'); caixa.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;margin-top:6px';
+      concluidos.forEach(g => caixa.appendChild(cartao(g)));
+      d.appendChild(caixa);
+      painel.appendChild(d);
+    }
+  }
+
+  // janela: novo grupo (data limite + observação) ou acrescentar a um grupo ativo
+  function abrirAgrupar() {
+    const alvo = itens.filter(i => selecionadas.has(chaveDe(i)) && i.etapa !== 'Baixada');
+    if (!alvo.length) { aviso('Marque as notas na lista.', false); return; }
+    const ativos = grupos.filter(g => !g.concluido);
+    const fundo = criar('div', 'modal-fundo');
+    const m = criar('div', 'modal estreita'); m.style.width = 'min(520px, 100%)';
+    const topo = criar('div', 'modal-topo'); topo.appendChild(criar('h2', '', '▦ Agrupar ' + alvo.length + ' nota(s)'));
+    const x = criar('button', 'fechar', '✕'); x.onclick = () => fundo.remove(); topo.appendChild(x);
+    const corpo = criar('div', 'modal-corpo');
+    corpo.appendChild(criar('div', 'info', 'As notas do grupo ficam urgentes para o conferente e o almoxarifado. A observação do grupo sai no carimbo, junto com a observação de cada nota.'));
+    const campos = criar('div', 'campos');
+    const cDestino = criar('div', 'campo largo');
+    cDestino.appendChild(criar('label', '', 'Grupo'));
+    const destino = document.createElement('select');
+    const op0 = criar('option', '', '＋ Novo grupo'); op0.value = ''; destino.appendChild(op0);
+    ativos.forEach(g => { const o = criar('option', '', 'Acrescentar ao Grupo ' + g.n + (g.limite ? ' (até ' + dataBR(g.limite) + ')' : '') + (g.obs ? ' · ' + g.obs.slice(0, 40) : '')); o.value = g.n; destino.appendChild(o); });
+    cDestino.appendChild(destino);
+    const cData = criar('div', 'campo'); cData.appendChild(criar('label', '', 'Data limite'));
+    const data = document.createElement('input'); data.type = 'date'; data.min = hojeIso(); cData.appendChild(data);
+    const cObs = criar('div', 'campo largo'); cObs.appendChild(criar('label', '', 'Observação (sai no carimbo)'));
+    const obs = document.createElement('textarea'); obs.rows = 2; obs.maxLength = 500; cObs.appendChild(obs);
+    campos.appendChild(cDestino); campos.appendChild(cData); campos.appendChild(cObs);
+    destino.onchange = () => { cData.hidden = cObs.hidden = !!destino.value; };
+    corpo.appendChild(campos);
+    const erro = criar('div', 'sub alerta');
+    corpo.appendChild(erro);
+    const botoes = criar('div', 'botoes');
+    const ok = criar('button', 'botao', 'Agrupar');
+    const cancelar = criar('button', 'botao-sec', 'Cancelar'); cancelar.onclick = () => fundo.remove();
+    ok.onclick = async () => {
+      ok.disabled = true; erro.textContent = 'Gravando...';
+      try {
+        const r = await api('finAgrupar', { token: chave, nome: nome(), ids: alvo.map(i => i.id), grupo: destino.value ? Number(destino.value) : 0, limite: data.value, obs: obs.value.trim() });
+        fundo.remove();
+        selecionadas.clear();
+        aviso('Grupo ' + r.grupo + ': ' + r.incluidas + ' nota(s) incluída(s), já urgentes.' + (r.ignoradas.length ? ' Ficaram de fora: ' + r.ignoradas.join('; ') : ''), !r.ignoradas.length);
+        filtroGrupos = true; filtroGrupo = r.grupo; abaFin = 'pendentes';
+        await carregar();
+      } catch (e) { ok.disabled = false; erro.textContent = e.message; }
+    };
+    botoes.appendChild(ok); botoes.appendChild(cancelar);
+    corpo.appendChild(botoes);
+    m.appendChild(topo); m.appendChild(corpo); fundo.appendChild(m);
+    document.body.appendChild(fundo);
+  }
+
+  async function editarGrupo(g) {
+    const novaData = window.prompt('Grupo ' + g.n + ': data limite (dd/mm/aaaa). Deixe vazio para sem data.', g.limite ? dataBR(g.limite) : '');
+    if (novaData === null) return;
+    let limite = '';
+    if (novaData.trim()) {
+      const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(novaData.trim());
+      if (!m) { aviso('Data inválida. Use dd/mm/aaaa.', false); return; }
+      limite = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    }
+    const novaObs = window.prompt('Grupo ' + g.n + ': observação (sai no carimbo).', g.obs || '');
+    if (novaObs === null) return;
+    try {
+      await api('finGrupoEditar', { token: chave, nome: nome(), grupo: g.n, limite: limite, obs: novaObs.trim() });
+      aviso('Grupo ' + g.n + ' atualizado.', true);
+      await carregar();
+    } catch (e) { aviso(e.message, false); }
+  }
+
+  async function desfazerGrupo(g) {
+    if (!confirm('Desfazer o Grupo ' + g.n + '? A urgência das ' + g.notas.length + ' nota(s) sai.')) return;
+    try {
+      await api('finDesagrupar', { token: chave, nome: nome(), grupo: g.n });
+      aviso('Grupo ' + g.n + ' desfeito: a urgência das notas saiu.', true);
+      filtroGrupo = 0;
+      await carregar();
+    } catch (e) { aviso(e.message, false); }
+  }
+
+  async function tirarDoGrupo(i) {
+    if (!confirm('Tirar a nota #' + i.id + ' do Grupo ' + i.grupo + '? A urgência dela sai.')) return;
+    try {
+      await api('finGrupoEditar', { token: chave, nome: nome(), grupo: i.grupo, remover: [i.id] });
+      aviso('Nota #' + i.id + ' saiu do Grupo ' + i.grupo + '.', true);
+      await carregar();
+    } catch (e) { aviso(e.message, false); }
   }
 
   // Antes de anexar: se o número digitado já está na lista, avisa e mostra onde.
@@ -1049,6 +1203,7 @@
     avisarParecidas();
   };
   $('botaoUrgenciaLote').onclick = () => urgenciaEmLote(false);
+  $('botaoAgrupar').onclick = abrirAgrupar;
   $('botaoTirarUrgenciaLote').onclick = () => urgenciaEmLote(true);
   $('botaoLimparSelecao').onclick = () => { selecionadas.clear(); desenhar(); };
   $('abaPendentes').onclick = () => { abaFin = 'pendentes'; desenhar(); };
