@@ -343,6 +343,7 @@
   .e-confirmada { background: #eaf4ed; color: #34734b; }
   .e-divergencia { background: #fde8e5; color: #b4453a; box-shadow: inset 0 0 0 1px #f3c4bd; }
   .e-baixada { background: #edf0ed; color: #68766d; }
+  .e-devolvida { background: #fde2e2; color: #991b1b; box-shadow: inset 0 0 0 1px #f5b5b5; }
   .e-fazenda { background: #fff2df; color: #a76512; }
   
   .e-urgente { background: #fdeee4; color: #b8501c; box-shadow: inset 0 0 0 1px #f4cdb3; margin-right: 4px; }
@@ -849,10 +850,10 @@
   const GRUPO_ETAPA = { 'Divergência': ['Divergência', 'Fazenda errada'] };
   const ETAPA_CLASSE = {
     'Nota solicitada': 'e-faltam', 'Aguardando leitura': 'e-aguardando', 'Faltam dados': 'e-faltam', 'Aguardando almoxarifado': 'e-enviada',
-    'Fazenda errada': 'e-fazenda', 'Confirmada pelo almoxarifado': 'e-confirmada', 'Divergência': 'e-divergencia', 'Baixada': 'e-baixada'
+    'Fazenda errada': 'e-fazenda', 'Confirmada pelo almoxarifado': 'e-confirmada', 'Divergência': 'e-divergencia', 'Baixada': 'e-baixada', 'Devolvida': 'e-devolvida'
   };
   // o que pede ação do conferente vem primeiro
-  const ORDEM_ETAPAS = ['Nota solicitada', 'Fazenda errada', 'Divergência', 'Aguardando leitura', 'Faltam dados', 'Confirmada pelo almoxarifado', 'Aguardando almoxarifado'];
+  const ORDEM_ETAPAS = ['Nota solicitada', 'Fazenda errada', 'Divergência', 'Aguardando leitura', 'Faltam dados', 'Confirmada pelo almoxarifado', 'Aguardando almoxarifado', 'Devolvida'];
   const CHAVE_PARA_ROTULO = { fornecedor: 'Fornecedor', sc: 'N° SC', notaFiscal: 'NF/OS', valor: 'Valor', comNf: 'Com NF' };
 
   let dados = { pendentes: [], resolvidas: [], totalResolvidas: 0, limiteResolvidas: 50, meta: { fazendas: [], linksAlmox: {}, origensNovaNota: [], leitura: {} } };
@@ -1047,6 +1048,8 @@
     return dados[abaAtual]
       .filter(function(item) {
         if (!semFiltroEtapa && filtroEtapa && abaAtual === 'pendentes' && (GRUPO_ETAPA[filtroEtapa] || [filtroEtapa]).indexOf(item.etapa) === -1) return false;
+        // devolvida ao fornecedor: fora das pendências (só no atalho "Devolvidas", para consulta)
+        if (abaAtual === 'pendentes' && item.etapa === 'Devolvida' && filtroEtapa !== 'Devolvida') return false;
         if (!semFiltroOrigem && filtroOrigem && (item.origem || 'Expedição') !== filtroOrigem) return false;
         // urgentes e duplicadas só existem nas pendências
         if (!semFiltroDuplicadas && abaAtual === 'pendentes' && filtroDuplicadas && !(item.duplicadaDe && item.duplicadaDe.length)) return false;
@@ -1099,12 +1102,13 @@
     const contar = function(etapa) { const g = GRUPO_ETAPA[etapa] || [etapa]; return dados.pendentes.filter(function(i) { return g.indexOf(i.etapa) !== -1; }).length; };
     const porEtapa = function(nome) { return { ativo: abaAtual === 'pendentes' && filtroEtapa === nome, liga: function() { filtroEtapa = nome; } }; };
     const cartoes = [
-      Object.assign({ rotulo: 'Todas', numero: dados.pendentes.length, dica: 'Mostrar todas as pendências (limpa os atalhos)', classe: '',
+      Object.assign({ rotulo: 'Todas', numero: dados.pendentes.filter(function(i) { return i.etapa !== 'Devolvida'; }).length, dica: 'Mostrar todas as pendências (limpa os atalhos)', classe: '',
         ativo: abaAtual === 'pendentes' && !filtroEtapa && !filtroUrgentes && !filtroDuplicadas, liga: function() {} }),
       Object.assign({ rotulo: 'Faltam dados', numero: contar('Faltam dados'), dica: 'Sem fazenda, fornecedor, NF ou valor: complete na nota', classe: 'faltam' }, porEtapa('Faltam dados')),
       Object.assign({ rotulo: 'Aguardando almoxarifado', numero: contar('Aguardando almoxarifado'), dica: 'A fazenda ainda vai confirmar o recebimento', classe: 'aviso' }, porEtapa('Aguardando almoxarifado')),
       Object.assign({ rotulo: 'Confirmadas', numero: contar('Confirmada pelo almoxarifado'), dica: 'Prontas para imprimir e dar baixa', classe: '' }, porEtapa('Confirmada pelo almoxarifado')),
       Object.assign({ rotulo: 'Com divergência', numero: contar('Divergência'), dica: 'Divergência de SC e "não é desta fazenda": abra a nota e decida', classe: 'perigo' }, porEtapa('Divergência')),
+      Object.assign({ rotulo: '⤺ Devolvidas', numero: contar('Devolvida'), dica: 'O almoxarifado devolveu ao fornecedor: só consulta, sem ação', classe: 'perigo' }, porEtapa('Devolvida')),
       { rotulo: '⚑ Urgentes', numero: dados.pendentes.filter(function(i) { return i.urgencia; }).length, dica: 'O financeiro pediu prioridade', classe: 'urgente',
         ativo: abaAtual === 'pendentes' && filtroUrgentes, liga: function() { filtroUrgentes = true; } },
       { rotulo: '⚠ Possíveis duplicadas', numero: dados.pendentes.filter(function(i) { return i.duplicadaDe && i.duplicadaDe.length; }).length, dica: 'Mesmo número e mesmo fornecedor ou valor: abra a nota e use "Juntar"', classe: 'duplicada',
