@@ -3019,9 +3019,20 @@
     const topo = criar('div', 'hist-topo');
     topo.appendChild(criar('strong', '', '📊 Indicadores'));
     const sel = document.createElement('select');
-    [['0', 'Este mês'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias']].forEach(function(p) { const o = criar('option', '', p[1]); o.value = p[0]; sel.appendChild(o); });
+    [['0', 'Este mês'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias'], ['p', 'Período personalizado…']].forEach(function(p) { const o = criar('option', '', p[1]); o.value = p[0]; sel.appendChild(o); });
     sel.style.cssText = 'font:inherit;height:32px;border:1px solid var(--cor-borda);border-radius:7px;padding:0 8px';
     topo.appendChild(sel);
+    // período personalizado: um dia (só "de") ou um intervalo
+    const hojeIso = (function() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+    const caixaPer = criar('span', '');
+    caixaPer.style.cssText = 'display:inline-flex;gap:6px;align-items:center;font-size:13px';
+    const de = document.createElement('input'), ate = document.createElement('input');
+    [de, ate].forEach(function(i) { i.type = 'date'; i.max = hojeIso; i.value = hojeIso; i.style.cssText = 'font:inherit;height:32px;border:1px solid var(--cor-borda);border-radius:7px;padding:0 6px'; });
+    const aplicar = criar('button', 'botao-sec', 'Aplicar');
+    aplicar.type = 'button';
+    caixaPer.appendChild(criar('span', '', 'de')); caixaPer.appendChild(de); caixaPer.appendChild(criar('span', '', 'até')); caixaPer.appendChild(ate); caixaPer.appendChild(aplicar);
+    caixaPer.hidden = true;
+    topo.appendChild(caixaPer);
     const fechar = criar('button', 'botao-fechar', '✕');
     fechar.type = 'button';
     topo.appendChild(fechar);
@@ -3112,15 +3123,16 @@
           });
           detalhe.innerHTML = '';
           const b = BLOCOS.filter(function(x) { return x.id === blocoAtivo; })[0];
-          detalhe.appendChild(criar('div', 'ind-titulo', b.titulo + (b.id === 'agora' ? ' — por fazenda' : b.id === 'pessoas' ? ' — desde ' + r.desde : ' — por fazenda, desde ' + r.desde)));
+          detalhe.appendChild(criar('div', 'ind-titulo', b.titulo + (b.id === 'agora' ? ' — por fazenda (situação de hoje)' : b.id === 'pessoas' ? ' — ' + (r.periodo || 'desde ' + r.desde) : ' — por fazenda, ' + (r.periodo || 'desde ' + r.desde))));
           b.detalhe(detalhe);
         };
         lista.appendChild(grade);
         lista.appendChild(detalhe);
         desenhar();
-      }).withFailureHandler(function(e) { lista.textContent = 'Erro: ' + e.message; }).getIndicadores(Number(sel.value));
+      }).withFailureHandler(function(e) { lista.textContent = 'Erro: ' + e.message; }).getIndicadores(sel.value === 'p' ? { de: de.value, ate: ate.value || de.value } : Number(sel.value));
     };
-    sel.onchange = carregarI;
+    sel.onchange = function() { caixaPer.hidden = sel.value !== 'p'; if (sel.value !== 'p') carregarI(); };
+    aplicar.onclick = function() { if (!de.value) { de.focus(); return; } carregarI(); };
     carregarI();
   }
 
