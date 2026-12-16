@@ -196,6 +196,11 @@
   .toggle button.outra { color: var(--cor-laranja); }
   .toggle button.ativo.sim { background: var(--cor-primaria); border-color: var(--cor-primaria); color: #fff; }
   .toggle button.ativo.outra { background: var(--cor-laranja); border-color: var(--cor-laranja); color: #fff; }
+  .toggle button.devolver { color: #b91c1c; }
+  .toggle button.ativo.devolver { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+  .chip.devolvidaMerc { background: #fde2e2; color: #991b1b; }
+  .tabela-notas tr.devolvidaMerc td { background: #fdf2f2 !important; }
+  .faixa-devolvida-merc { background: #fde2e2; color: #991b1b; border: 1px solid #f5b5b5; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 700; margin-bottom: 12px; }
   .rodape-salvar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px; background: var(--cor-cartao); border-top: 1px solid var(--cor-borda); margin: 14px -16px -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-radius: 0 0 12px 12px; }
   .rodape-salvar .falta { flex: 1; font-size: 13px; font-weight: 700; color: var(--cor-erro); }
   .rodape-salvar .falta.ok { color: var(--cor-primaria); }
@@ -318,11 +323,13 @@
     </div>
     <div class="cartao" id="formResposta">
       <div class="respondida" id="jaRespondida" hidden></div>
+      <div class="faixa-devolvida-merc" id="faixaDevolvidaMerc" hidden></div>
       <div class="campo">
         <label class="req">A mercadoria chegou?</label>
         <div class="toggle">
           <button type="button" class="sim" id="botaoSim"><span class="t">✓ Recebi</span><span class="s">está aqui na fazenda</span></button>
           <button type="button" class="outra" id="botaoOutra"><span class="t">↩ Não é daqui</span><span class="s">é de outra fazenda</span></button>
+          <button type="button" class="devolver" id="botaoDevolver"><span class="t">⤺ Devolver</span><span class="s">vai voltar ao fornecedor</span></button>
         </div>
       </div>
       <div id="camposRecebido" hidden>
@@ -342,6 +349,13 @@
         <div class="campo">
           <label for="campoFrota" class="req">Frota</label>
           <input type="text" id="campoFrota" autocomplete="off" placeholder="Onde vai ser usado (ex.: Trator 12)">
+        </div>
+        <div class="campo">
+          <label class="check"><input type="checkbox" id="campoParcial"> Recebido parcial</label>
+          <div class="bloco-motivo" id="blocoParcial" hidden>
+            <label for="campoItensParcial" class="req">O que recebeu e o que não veio / voltou</label>
+            <textarea id="campoItensParcial" placeholder="Ex.: recebi 3 pneus; 1 voltou com defeito (mínimo 10 letras)"></textarea>
+          </div>
         </div>
         <div class="campo">
           <label class="check"><input type="checkbox" id="semNota"> Estou sem a nota fiscal</label>
@@ -502,7 +516,7 @@
   /* ---------- Lista ---------- */
   function situacaoDe(item) {
     if (item.baixada) return 'baixada';
-    if (item.resposta) return 'respondida';
+    if (item.resposta) return item.resposta.situacao === 'Devolvida' ? 'devolvidaMerc' : 'respondida';
     return item.devolvida ? 'devolvida' : 'responder';
   }
 
@@ -511,6 +525,7 @@
     if (!r) return item.devolvida ? ['devolvida', '↩ Devolvida pelo conferente'] : ['pendente', 'Aguardando você'];
     if (r.situacao === 'Recebido') return ['recebido', '✓ Recebido ' + dataBR(r.dataRecebimento)];
     if (r.situacao === 'Outra fazenda') return ['nao', '↩ Não é desta fazenda'];
+    if (r.situacao === 'Devolvida') return ['devolvidaMerc', '⤺ Devolvida'];
     return ['nao', '✗ Não chegou'];
   }
 
@@ -520,13 +535,13 @@
   }
 
   function desenharAbas() {
-    const contagem = { responder: 0, devolvida: 0, respondida: 0, baixada: 0 };
+    const contagem = { responder: 0, devolvida: 0, respondida: 0, baixada: 0, devolvidaMerc: 0 };
     dados.itens.forEach(i => { contagem[situacaoDe(i)]++; });
     if (abaAtual === 'devolvida' && !contagem.devolvida) abaAtual = 'responder';
     const abas = $('abas');
     abas.innerHTML = '';
     // as baixadas não aparecem para o almoxarifado (processo encerrado); "Devolvidas" só quando houver
-    [['responder', 'A responder'], ['devolvida', '↩ Devolvidas'], ['respondida', 'Respondidas']].filter(par => par[0] !== 'devolvida' || contagem.devolvida).forEach(par => {
+    [['responder', 'A responder'], ['devolvida', '↩ Revisar (conferente)'], ['respondida', 'Respondidas'], ['devolvidaMerc', '⤺ Devolvidas']].filter(par => (par[0] !== 'devolvida' && par[0] !== 'devolvidaMerc') || contagem[par[0]]).forEach(par => {
       const b = criar('button', (abaAtual === par[0] ? 'ativa' : '') + (par[0] === 'devolvida' ? ' tem-devolvida' : ''), par[1] + ' (' + contagem[par[0]] + ')');
       b.onclick = () => { abaAtual = par[0]; mostrarLista(); };
       abas.appendChild(b);
@@ -587,7 +602,7 @@
     tabela.appendChild(document.createElement('thead')).appendChild(cab);
     const corpo = tabela.appendChild(document.createElement('tbody'));
     itens.forEach(item => {
-      const tr = criar('tr', item.devolvida && !item.resposta ? 'devolvida' : item.urgencia ? 'urgente' : '');
+      const tr = criar('tr', item.resposta && item.resposta.situacao === 'Devolvida' ? 'devolvidaMerc' : item.devolvida && !item.resposta ? 'devolvida' : item.urgencia ? 'urgente' : '');
       const td = (texto, classe, rotulo) => { const c = criar('td', classe || '', texto); if (rotulo) c.dataset.rotulo = rotulo; tr.appendChild(c); return c; };
       td(String(item.id), 'nowrap num-id', 'Nº');
       td(item.data, 'nowrap');
@@ -670,7 +685,21 @@
     atualizarSemSc('campo');
     $('semNota').checked = !!item.notaPedida;
     $('campoFrota').value = r ? r.frota : '';
-    $('campoObs').value = partes.obs;
+    const parcial = /^RECEBIDO PARCIAL: ([\s\S]*?)(?: \| ([\s\S]*))?$/.exec(partes.obs || '');
+    $('campoParcial').checked = !!parcial;
+    $('campoItensParcial').value = parcial ? parcial[1] : '';
+    $('blocoParcial').hidden = !parcial;
+    $('campoObs').value = parcial ? (parcial[2] || '') : partes.obs;
+    const devolvida = !!r && r.situacao === 'Devolvida';
+    $('faixaDevolvidaMerc').hidden = !devolvida;
+    $('faixaDevolvidaMerc').innerHTML = '';
+    if (devolvida) {
+      $('faixaDevolvidaMerc').appendChild(criar('div', '', '⤺ Devolvida ao fornecedor por ' + r.por + ' em ' + r.em + '. Só consulta: este documento não continua.'));
+      const desf = criar('button', 'botao-sec', 'Desfazer devolução');
+      desf.style.marginTop = '8px';
+      desf.onclick = () => desfazerDevolucao(item, desf);
+      $('faixaDevolvidaMerc').appendChild(desf);
+    }
     $('erroForm').hidden = true;
     $('jaRespondida').hidden = !r;
     if (r) $('jaRespondida').textContent = 'Respondida por ' + r.por + ' em ' + r.em + '. Pode alterar e salvar de novo.';
@@ -680,7 +709,7 @@
     atualizarSituacao();
     atualizarFalta();
     const bloqueada = item.baixada;
-    ['botaoSim', 'botaoOutra', 'campoData', 'campoSc', 'campoSemSc', 'campoMotivo', 'semNota', 'campoFrota', 'campoObs', 'botaoSalvar', 'botaoHoje'].forEach(id => { $(id).disabled = bloqueada; });
+    ['botaoSim', 'botaoOutra', 'botaoDevolver', 'campoParcial', 'campoItensParcial', 'campoData', 'campoSc', 'campoSemSc', 'campoMotivo', 'semNota', 'campoFrota', 'campoObs', 'botaoSalvar', 'botaoHoje'].forEach(id => { $(id).disabled = bloqueada; });
     if (!bloqueada) atualizarSemSc('campo');
     if (bloqueada) { $('jaRespondida').hidden = false; $('jaRespondida').textContent = 'Esta nota já foi baixada pelo conferente. Para mudar algo, fale com ele.'; }
     mostrar('telaNota');
@@ -865,8 +894,9 @@
   function atualizarSituacao() {
     $('botaoSim').classList.toggle('ativo', situacao === 'Recebido');
     $('botaoOutra').classList.toggle('ativo', situacao === 'Outra fazenda');
+    $('botaoDevolver').classList.toggle('ativo', situacao === 'Devolvida');
     $('camposRecebido').hidden = situacao !== 'Recebido';
-    $('rotuloObs').textContent = situacao === 'Outra fazenda' ? 'De qual fazenda é? (se souber)' : 'Observações';
+    $('rotuloObs').textContent = situacao === 'Outra fazenda' ? 'De qual fazenda é? (se souber)' : situacao === 'Devolvida' ? 'Por que vai voltar ao fornecedor? *' : 'Observações';
     atualizarFalta();
   }
 
@@ -878,7 +908,8 @@
       if (!$('campoData').value) falta.push('data');
       if ($('campoSemSc').checked ? $('campoMotivo').value.trim().length < MIN_MOTIVO : !$('campoSc').value.trim()) falta.push($('campoSemSc').checked ? 'motivo sem SC' : 'SC');
       if (!$('campoFrota').value.trim()) falta.push('frota');
-    }
+      if ($('campoParcial').checked && $('campoItensParcial').value.trim().length < MIN_MOTIVO) falta.push('itens do recebido parcial');
+    } else if (situacao === 'Devolvida' && $('campoObs').value.trim().length < MIN_MOTIVO) falta.push('motivo da devolução');
     const el = $('faltaForm');
     el.className = 'falta' + (falta.length ? '' : ' ok');
     el.textContent = atual && atual.baixada ? '' : falta.length ? 'Falta: ' + falta.join(', ') : '✓ Pronto para salvar';
@@ -932,6 +963,7 @@
     const item = atual;
     $('erroForm').hidden = true;
     if (!situacao) return erroEm('erroForm', 'Diga se a mercadoria chegou.');
+    if (situacao === 'Devolvida' && $('campoObs').value.trim().length < MIN_MOTIVO) return erroEm('erroForm', 'Explique por que a mercadoria vai voltar ao fornecedor (mínimo ' + MIN_MOTIVO + ' letras).', 'campoObs');
     const envio = Object.assign(acesso(), { id: item.id, linha: item.linha, nome: nome(), situacao: situacao, obs: $('campoObs').value.trim() });
     let sc = null;
     if (situacao === 'Recebido') {
@@ -942,6 +974,11 @@
       sc = lerSc('campo', 'erroForm');
       if (!sc) return;
       if (!envio.frota) return erroEm('erroForm', 'Informe a frota.', 'campoFrota');
+      if ($('campoParcial').checked) {
+        const itensParcial = $('campoItensParcial').value.trim();
+        if (itensParcial.length < MIN_MOTIVO) return erroEm('erroForm', 'Recebido parcial: diga o que recebeu e o que não veio ou voltou (mínimo ' + MIN_MOTIVO + ' letras).', 'campoItensParcial');
+        envio.obs = 'RECEBIDO PARCIAL: ' + itensParcial + (envio.obs ? ' | ' + envio.obs : '');
+      }
       Object.assign(envio, sc, { semNota: $('semNota').checked });
     }
     // A tela já vai para a próxima; a resposta é gravada em segundo plano. Se falhar, a nota volta para
@@ -965,6 +1002,18 @@
       aviso('⚠ Não gravou a resposta da ' + rotulo + ': ' + String(e.message).replace(/\.+$/, '') + '. Ela voltou para "A responder": abra e salve de novo.', false);
       if (!$('telaLista').hidden) mostrarLista();
     }
+  }
+
+  async function desfazerDevolucao(item, botao) {
+    if (!confirm('Desfazer a devolução da nota? Ela volta para "A responder".')) return;
+    botao.disabled = true;
+    try {
+      await api('almoxResponder', Object.assign(acesso(), { id: item.id, linha: item.linha, nome: nome(), situacao: 'desfazerDevolucao' }));
+      item.resposta = null;
+      aviso('Devolução desfeita: a nota voltou para "A responder".', true);
+      abaAtual = 'responder';
+      mostrarLista();
+    } catch (e) { botao.disabled = false; aviso(e.message, false); }
   }
 
   async function enviarAnexo() {
@@ -1137,6 +1186,10 @@
   $('busca').oninput = mostrarLista;
   $('botaoSim').onclick = () => { situacao = 'Recebido'; atualizarSituacao(); };
   $('botaoOutra').onclick = () => { situacao = 'Outra fazenda'; atualizarSituacao(); };
+  $('botaoDevolver').onclick = () => { situacao = 'Devolvida'; atualizarSituacao(); $('campoObs').focus(); };
+  $('campoParcial').onchange = () => { $('blocoParcial').hidden = !$('campoParcial').checked; atualizarFalta(); };
+  $('campoItensParcial').addEventListener('input', atualizarFalta);
+  $('campoObs').addEventListener('input', atualizarFalta);
   $('botaoHoje').onclick = () => { $('campoData').value = hojeLocal(); };
   $('solHoje').onclick = () => { $('solData').value = hojeLocal(); };
   $('nnHoje').onclick = () => { $('nnData').value = hojeLocal(); };
