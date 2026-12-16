@@ -61,6 +61,11 @@
   .sub.alerta { color: var(--cor-erro); font-weight: 700; }
   .sub.urgente { color: #c2410c; font-weight: 700; }
   .sub.grupo { color: #1d4ed8; font-weight: 700; }
+  .e-devolvida { background: #fde2e2; color: #991b1b; box-shadow: inset 0 0 0 1px #f5b5b5; }
+  tr.devolvida td { background: #fdf2f2 !important; }
+  .sub.devolvida { color: #991b1b; font-weight: 700; }
+  .cartao-num.devolvidas { color: #991b1b; border-color: #f5b5b5; }
+  .cartao-num.devolvidas.ativo { background: #fde2e2; }
   .cartao-num.grupos { color: #1d4ed8; border-color: #c7d6f5; }
   .cartao-num.grupos.ativo { background: #eaf0fd; border-color: #8aa8e8; }
   #painelGrupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; margin-bottom: 8px; }
@@ -325,8 +330,8 @@
   const PELA_NOTA = '__nota__'; // fazenda sai da inscrição estadual escrita na nota (aba Cadastros, coluna H)
   const $ = id => document.getElementById(id);
   const chave = new URLSearchParams(location.hash.slice(1) || location.search.slice(1)).get('t') || '';
-  const ETAPAS = ['Nota solicitada', 'Aguardando leitura', 'Faltam dados', 'Aguardando almoxarifado', 'Fazenda errada', 'Confirmada pelo almoxarifado', 'Divergência', 'Baixada'];
-  const CLASSE = { 'Nota solicitada': 'e-faltam', 'Aguardando leitura': 'e-aguardando', 'Faltam dados': 'e-faltam', 'Aguardando almoxarifado': 'e-enviada', 'Fazenda errada': 'e-aguardando', 'Confirmada pelo almoxarifado': 'e-confirmada', 'Divergência': 'e-divergencia', 'Baixada': 'e-baixada' };
+  const ETAPAS = ['Nota solicitada', 'Aguardando leitura', 'Faltam dados', 'Aguardando almoxarifado', 'Fazenda errada', 'Confirmada pelo almoxarifado', 'Divergência', 'Devolvida', 'Baixada'];
+  const CLASSE = { 'Nota solicitada': 'e-faltam', 'Aguardando leitura': 'e-aguardando', 'Faltam dados': 'e-faltam', 'Aguardando almoxarifado': 'e-enviada', 'Fazenda errada': 'e-aguardando', 'Confirmada pelo almoxarifado': 'e-confirmada', 'Divergência': 'e-divergencia', 'Baixada': 'e-baixada', 'Devolvida': 'e-devolvida' };
 
   let itens = [];
   let grupos = []; // grupos ativos do financeiro (com andamento), vindos do servidor
@@ -438,7 +443,7 @@
   // Números do resumo: uma linha discreta; clicar filtra a lista (clicar de novo desfaz)
   let filtroUrgentes = false, filtroDuplicadas = false;
   function desenharCartoes() {
-    const pend = itens.filter(i => i.etapa !== 'Baixada');
+    const pend = itens.filter(i => i.etapa !== 'Baixada' && i.etapa !== 'Devolvida');
     const etapa = $('filtroEtapa').value;
     const porEtapa = nome => () => { $('filtroEtapa').value = nome; };
     const cartoes = [
@@ -449,6 +454,8 @@
         ativo: abaFin === 'pendentes' && etapa === 'Confirmada pelo almoxarifado', acao: porEtapa('Confirmada pelo almoxarifado') },
       { rotulo: '⚑ Urgentes', numero: pend.filter(i => i.urgencia).length, classe: 'urgente', semBolha: true,
         ativo: abaFin === 'pendentes' && filtroUrgentes, acao: () => { filtroUrgentes = true; } },
+      { rotulo: '⤺ Devolvidas', numero: itens.filter(i => i.etapa === 'Devolvida').length, classe: 'devolvidas', semBolha: true,
+        ativo: abaFin === 'pendentes' && etapa === 'Devolvida', acao: porEtapa('Devolvida') },
       { rotulo: '▦ Grupos', numero: grupos.filter(g => !g.concluido).length, classe: 'grupos', semBolha: true,
         ativo: abaFin === 'pendentes' && filtroGrupos, acao: () => { filtroGrupos = true; filtroGrupo = 0; } },
       { rotulo: 'Baixadas', numero: itens.length - pend.length, classe: 'azul', ativo: abaFin === 'baixadas', acao: () => { abaFin = 'baixadas'; } }
@@ -493,9 +500,9 @@
     const minhas = $('soMinhas').checked;
     const ativos = COLUNAS.filter(c => c.chave && (filtros[c.chave] || '').trim()).map(c => [c, normalizar(filtros[c.chave].trim())]);
     const notasDosGrupos = new Set([].concat.apply([], grupos.filter(g => filtroGrupo ? g.n === filtroGrupo : !g.concluido).map(g => g.notas)));
-    const daAba = filtroGrupos ? itens.filter(i => notasDosGrupos.has(String(i.id))) : itens.filter(i => (i.etapa === 'Baixada') === (abaFin === 'baixadas'));
+    const daAba = filtroGrupos ? itens.filter(i => notasDosGrupos.has(String(i.id))) : itens.filter(i => (i.etapa === 'Baixada') === (abaFin === 'baixadas') && (i.etapa !== 'Devolvida' || etapa === 'Devolvida'));
     desenharGrupos();
-    $('contaPendentes').textContent = itens.filter(i => i.etapa !== 'Baixada').length;
+    $('contaPendentes').textContent = itens.filter(i => i.etapa !== 'Baixada' && i.etapa !== 'Devolvida').length;
     $('contaBaixadas').textContent = itens.filter(i => i.etapa === 'Baixada').length;
     desenharCartoes();
     $('abaPendentes').className = abaFin === 'pendentes' ? 'ativa' : '';
@@ -521,7 +528,7 @@
       return;
     }
     visiveis.forEach(i => {
-      const tr = criar('tr', (selecionadas.has(chaveDe(i)) ? 'selecionada' : '') + (i.urgencia ? ' urgente' : ''));
+      const tr = criar('tr', (selecionadas.has(chaveDe(i)) ? 'selecionada' : '') + (i.urgencia ? ' urgente' : '') + (i.etapa === 'Devolvida' ? ' devolvida' : ''));
       const tdSel = criar('td', 'sel');
       if (i.etapa !== 'Baixada') {
         const cx = document.createElement('input');
@@ -547,6 +554,7 @@
       tdEtapa.appendChild(criar('span', 'chip ' + (CLASSE[i.etapa] || 'e-pronta'), i.etapa));
       const a = i.almox;
       if (a.situacao === 'Recebido') tdEtapa.appendChild(criar('span', 'sub', 'Recebido ' + a.dataRecebimento + (a.frota ? ' · Frota ' + a.frota : '') + (a.por ? ' · ' + a.por : '')));
+      else if (a.situacao === 'Devolvida') tdEtapa.appendChild(criar('span', 'sub devolvida', '⤺ DEVOLVIDA ao fornecedor por ' + a.por + ': ' + (a.obs || '') + ' (só consulta)'));
       else if (a.situacao) tdEtapa.appendChild(criar('span', 'sub alerta', a.situacao + (a.obs ? ' · ' + a.obs : '')));
       if (i.scDivergente) tdEtapa.appendChild(criar('span', 'sub alerta', 'SC informada diferente da declarada'));
       if (i.urgencia) tdEtapa.appendChild(criar('span', 'sub urgente', '⚑ Urgente: ' + i.urgencia));
@@ -555,7 +563,7 @@
       tr.appendChild(tdEtapa);
       tr.appendChild(celulaObsFin(i));
       const tdAcao = criar('td', 'acao');
-      const pronto = i.etapa === 'Baixada';
+      const pronto = i.etapa === 'Baixada' || i.etapa === 'Devolvida';
       const b = criar('button', pronto ? 'botao' : 'botao-sec', pronto ? '🖨 Processo' : 'Ver');
       b.onclick = () => abrirProcesso(i);
       tdAcao.appendChild(b);
@@ -664,6 +672,7 @@
       const partes = [prontas + ' de ' + c.total + ' confirmadas' + (c.baixadas ? ' (' + c.baixadas + ' baixadas)' : '')];
       if (c.aguardando) partes.push(c.aguardando + ' aguardando almox (' + Object.keys(g.aguardandoPorFazenda).map(f => f + ' ' + g.aguardandoPorFazenda[f]).join(', ') + ')');
       if (c.divergencia) partes.push(c.divergencia + ' com divergência');
+      if (c.devolvidas) partes.push(c.devolvidas + ' devolvida(s) ao fornecedor');
       if (c.faltam) partes.push(c.faltam + ' faltam dados / leitura');
       if (c.sumidas) partes.push(c.sumidas + ' excluída(s)/juntada(s)');
       card.appendChild(criar('div', 'gs', partes.join(' · ')));
