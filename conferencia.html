@@ -957,7 +957,7 @@
   // Texto da coluna Etapa (para filtro/ordenação): etapa + resposta do almoxarifado + origem + avisos.
   function textoEtapa(item) {
     const a = item.almox || {};
-    return [item.etapa, a.situacao, a.frota, a.por, item.origem, item.solicitadoPor, item.duplicadaDe.length ? 'duplicada' : '', item.scDivergente ? 'sc diferente' : '', item.urgencia ? 'urgente ' + item.urgencia : ''].join(' ');
+    return [item.etapa, a.situacao, a.frotaTexto, a.por, item.origem, item.solicitadoPor, item.duplicadaDe.length ? 'duplicada' : '', item.scDivergente ? 'sc diferente' : '', item.urgencia ? 'urgente ' + item.urgencia : ''].join(' ');
   }
 
   function prepararItem(item) {
@@ -1551,7 +1551,7 @@
     const ORIGEM_CHIP = { 'Contas a Pagar': '💰 Contas a Pagar', 'Expedição': '🚚 Expedição', 'Almoxarifado': '📦 Almoxarifado', 'Conferente': '✓ Conferente' };
     td.appendChild(criar('span', 'chip-etapa e-contas e-origem-' + (item.origem === 'Contas a Pagar' ? 'fin' : 'outra'), ORIGEM_CHIP[item.origem || 'Expedição'] || item.origem));
     if (ehOficinaItem(item) && !item.conferido) {
-      if (!(item.almox && item.almox.frota)) td.appendChild(criar('span', 'chip-etapa e-alerta-of', '⚠ Frota não identificada'));
+      if (faltaFrotaOficina(item)) td.appendChild(criar('span', 'chip-etapa e-alerta-of', '⚠ Falta N°FT / modelo'));
       if (item.comNf !== 'Sim') td.appendChild(criar('span', 'chip-etapa e-alerta-of', '📎 Falta a nota fiscal'));
     }
     td.appendChild(criar('span', 'chip-etapa ' + (ETAPA_CLASSE[item.etapa] || 'e-pronta'), item.etapa));
@@ -1561,7 +1561,7 @@
       td.appendChild(sub('📎 o almoxarifado está sem a nota: anexe' + (item.obsSolicitacao ? ' (' + item.obsSolicitacao + ')' : ''), true, item.notaSolicitada));
     }
     if (a.situacao === 'Recebido') {
-      td.appendChild(sub('Recebido ' + a.dataRecebimento + (a.frota ? ' · Frota ' + a.frota : '') + (a.por ? ' · ' + a.por : ''), false, a.obs || ''));
+      td.appendChild(sub('Recebido ' + a.dataRecebimento + (a.frotaTexto ? ' · ' + a.frotaTexto : '') + (a.por ? ' · ' + a.por : ''), false, a.obs || ''));
     } else if (a.situacao === 'Não recebido') {
       td.appendChild(sub('Não recebido' + (a.por ? ' · ' + a.por : '') + (a.obs ? ' · ' + a.obs : ''), true));
     } else if (a.situacao === 'Outra fazenda') {
@@ -1651,7 +1651,7 @@
     const a = item.almox || {};
     if (a.situacao !== 'Recebido') return null;
     const obs = String(a.obs || '').replace(/\s+/g, ' ').trim();
-    return ['RECEBIDO · ' + (item.fazenda || ''), a.dataRecebimento, a.sc ? (a.sc === 'Sem SC' ? 'Sem SC' : 'SC ' + a.sc) : '', a.frota ? 'Frota ' + a.frota : '', a.por ? 'por ' + a.por : '',
+    return ['RECEBIDO · ' + (item.fazenda || ''), a.dataRecebimento, a.sc ? (a.sc === 'Sem SC' ? 'Sem SC' : 'SC ' + a.sc) : '', a.frotaTexto || '', a.por ? 'por ' + a.por : '',
       obs ? 'Obs.: ' + (obs.length > 220 ? obs.slice(0, 220) + '…' : obs) : ''].filter(Boolean);
   }
 
@@ -2134,6 +2134,7 @@
 
   function criarBotaoAcao(item, obterArea) {
     if (!item.conferido && item.etapa !== 'Confirmada pelo almoxarifado') return null; // baixa é a última ação: só depois da confirmação do almoxarifado
+    if (!item.conferido && faltaFrotaOficina(item)) return criar('span', 'sub alerta', '🔧 informe N°FT e modelo para baixar');
     if (!item.conferido && faltaNfOficina(item)) return criar('span', 'sub alerta', '📎 anexe a nota fiscal para baixar');
     if (!item.conferido && !item.impressoConf) return criar('span', 'sub', dicaImprimir(item));
     const botao = criar('button', item.conferido ? 'botao-desfazer' : 'botao-ok', item.conferido ? 'Desfazer' : 'Baixar');
@@ -2235,7 +2236,7 @@
     const itens = Array.from(selecionados.values());
     barra.hidden = !itens.length;
     if (!itens.length) return;
-    const confirmadas = itens.filter(function(i) { return !i.conferido && i.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(i); });
+    const confirmadas = itens.filter(function(i) { return !i.conferido && i.etapa === 'Confirmada pelo almoxarifado' && !travaOficina(i); });
     const pend = confirmadas.filter(function(i) { return i.impressoConf; });
     const faltaImprimir = confirmadas.length - pend.length;
     $('contaSelecao').textContent = itens.length + ' selecionada(s)' + (faltaImprimir ? ' · ' + faltaImprimir + ' sem imprimir' : '');
@@ -2269,7 +2270,7 @@
 
   function baixarSelecionadas() {
     const marcadas = Array.from(selecionados.values()).filter(function(i) { return !i.conferido; });
-    const confirmadas = marcadas.filter(function(i) { return i.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(i); });
+    const confirmadas = marcadas.filter(function(i) { return i.etapa === 'Confirmada pelo almoxarifado' && !travaOficina(i); });
     const pend = confirmadas.filter(function(i) { return i.impressoConf; });
     if (!pend.length) return;
     const puladas = marcadas.length - confirmadas.length;
@@ -2584,7 +2585,7 @@
       else if (a.situacao === 'Outra fazenda') texto += 'NÃO É DESTA FAZENDA — por ' + a.por + ' (' + a.em + ')' + (a.obs ? '\nObs.: ' + a.obs : '') + '\nTroque a fazenda acima e salve: a nota vai para o portal certo.';
       else {
         texto += a.situacao + (a.dataRecebimento ? ' em ' + a.dataRecebimento : '') + (a.por ? ' — por ' + a.por : '') + (a.em ? ' (' + a.em + ')' : '');
-        if (a.situacao === 'Recebido') texto += '\nSC informada: ' + (a.sc || '—') + (item.scDivergente ? '  ⚠ diferente da declarada (' + item.sc + ')' : '') + '\nFrota: ' + (a.frota || '—');
+        if (a.situacao === 'Recebido') texto += '\nSC informada: ' + (a.sc || '—') + (item.scDivergente ? '  ⚠ diferente da declarada (' + item.sc + ')' : '') + '\nFrota / modelo: ' + (a.frotaTexto || '—');
         if (a.obs) texto += '\nObs.: ' + a.obs;
       }
       almox.textContent = texto;
@@ -3121,7 +3122,7 @@
     $('notaAnterior').disabled = i <= 0;
     $('notaProxima').disabled = i === -1 || i >= lista.length - 1;
     $('notaPosicao').textContent = i === -1 ? '' : (i + 1) + ' de ' + lista.length;
-    const confirmada = notaItem && !notaItem.conferido && notaItem.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(notaItem);
+    const confirmada = notaItem && !notaItem.conferido && notaItem.etapa === 'Confirmada pelo almoxarifado' && !travaOficina(notaItem);
     const podeBaixar = confirmada && !!notaItem.impressoConf;
     $('dicaBaixar').hidden = !confirmada || podeBaixar;
     $('dicaBaixar').textContent = confirmada ? dicaImprimir(notaItem) : '';
@@ -3159,24 +3160,36 @@
       return;
     }
     const a = item.almox || {};
-    if (!item.conferido && ehOficinaItem(item) && (!a.situacao || !a.frota || faltaNfOficina(item))) {
+    if (!item.conferido && ehOficinaItem(item) && (faltaFrotaOficina(item) || faltaNfOficina(item))) {
       caixa.hidden = false;
-      if (!a.situacao || !a.frota) {
-        caixa.appendChild(criar('div', '', a.situacao ? '🔧 Oficina/Torno: confirmada, mas a frota não foi identificada. Informe a frota:' : '🔧 Oficina/Torno: ninguém confirmou ainda. Informe a frota e confirme, ou envie para a fazenda responsável.'));
+      if (faltaFrotaOficina(item)) {
+        caixa.appendChild(criar('div', '', a.situacao ? '🔧 Oficina/Torno: confirmada, mas falta o N°FT e o Modelo Maq/benf. Informe para poder dar baixa:' : '🔧 Oficina/Torno: ninguém confirmou ainda. Informe o N°FT e o modelo e confirme, ou envie para a fazenda responsável.'));
         const linhaF = criar('div', 'troca-fazenda');
-        const entrada = document.createElement('input');
-        entrada.setAttribute('list', 'listaFrotas');
-        entrada.placeholder = 'Frota (nº, placa ou descrição)';
-        entrada.style.cssText = 'font:inherit;font-size:12px;padding:4px 6px;border-radius:6px;border:1.5px solid #e0a25a;max-width:220px';
-        let dl = document.getElementById('listaFrotas');
-        if (!dl) { dl = document.createElement('datalist'); dl.id = 'listaFrotas'; document.body.appendChild(dl); }
-        dl.innerHTML = '';
-        ((dados.meta && dados.meta.frotas) || []).forEach(function(f) { const o = document.createElement('option'); o.value = f.frota; o.label = [f.descricao, f.placa, f.fazenda].filter(Boolean).join(' · '); dl.appendChild(o); });
-        const bc = criar('button', 'botao-docs', a.situacao ? 'Gravar frota' : '✓ Confirmar');
+        linhaF.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+        const campoOf = function(dica, largura) {
+          const e = document.createElement('input');
+          e.placeholder = dica;
+          e.style.cssText = 'font:inherit;font-size:12px;padding:4px 6px;border-radius:6px;border:1.5px solid #e0a25a;width:' + largura + 'px';
+          return e;
+        };
+        const entrada = campoOf('N°FT (ex.: 107)', 105);
+        const semNumero = !!a.frota && !/\d/.test(a.frota); // "Sem frota" ou texto antigo
+        entrada.value = semNumero ? '' : (a.frota || ''); // o que a leitura achou no documento
+        const modelo = campoOf('Modelo Maq/benf. (ex.: VALTRA S353)', 220);
+        const rotSem = criar('label', '');
+        rotSem.style.cssText = 'display:inline-flex;gap:4px;align-items:center;font-size:12px;white-space:nowrap';
+        const semFt = document.createElement('input');
+        semFt.type = 'checkbox';
+        semFt.checked = semNumero;
+        entrada.disabled = semNumero;
+        semFt.onchange = function() { entrada.disabled = semFt.checked; if (semFt.checked) entrada.value = ''; };
+        rotSem.appendChild(semFt); rotSem.appendChild(document.createTextNode('Sem frota'));
+        const bc = criar('button', 'botao-docs', a.situacao ? 'Gravar' : '✓ Confirmar');
         bc.type = 'button';
         bc.onclick = function() {
-          const f = entrada.value.trim();
-          if (!f) { entrada.focus(); return; }
+          const f = { frota: entrada.value.trim(), semFrota: semFt.checked, modelo: modelo.value.trim() };
+          if (!f.semFrota && !/\d/.test(f.frota)) { mostrarAvisoNota('Informe o N°FT (com o número) ou marque "Sem frota".', false); entrada.focus(); return; }
+          if (!f.modelo) { mostrarAvisoNota('Informe o Modelo Maq/benf.', false); modelo.focus(); return; }
           bc.disabled = true;
           google.script.run.withSuccessHandler(function(r) {
             bc.disabled = false;
@@ -3184,10 +3197,10 @@
             substituirItem(r.item); desenhar();
             const novo = dados.pendentes.filter(function(i) { return String(i.id) === String(r.item.id); })[0];
             if (novo) { notaItem = novo; montarDadosNota(); montarDivergencia(novo); atualizarNavNota(); }
-            mostrarAvisoNota('Oficina/Torno: frota ' + f + ' ✓', true);
+            mostrarAvisoNota('Oficina/Torno: ' + r.item.almox.frotaTexto + ' ✓', true);
           }).withFailureHandler(function(e) { bc.disabled = false; mostrarAvisoNota('Erro: ' + e.message, false); }).confirmarOficina(item.id, item.linha, f);
         };
-        linhaF.appendChild(entrada); linhaF.appendChild(bc);
+        linhaF.appendChild(entrada); linhaF.appendChild(rotSem); linhaF.appendChild(modelo); linhaF.appendChild(bc);
         caixa.appendChild(linhaF);
         if (!a.situacao) { caixa.appendChild(criar('div', '', 'Ou envie para a fazenda responsável (ela confirma no portal):')); caixa.appendChild(criarTrocaFazenda(item, '')); }
       }
@@ -3249,6 +3262,9 @@
   }
 
   function ehOficinaItem(item) { return normalizar(item.fazenda || '').replace(/\s/g, '') === 'oficina/torno'; }
+  // mesma regra dos almoxarifados: N°FT (ou "Sem frota") e modelo são obrigatórios
+  function faltaFrotaOficina(item) { return ehOficinaItem(item) && !(item.almox && item.almox.situacao && item.almox.modelo); }
+  function travaOficina(item) { return faltaNfOficina(item) || faltaFrotaOficina(item); }
   function faltaNfOficina(item) { return ehOficinaItem(item) && item.comNf !== 'Sim'; }
 
   // depois de anexar a nota numa nota da Oficina/Torno que tinha só a OS: pergunta se o anexo é a nota fiscal
