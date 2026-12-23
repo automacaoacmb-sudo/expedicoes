@@ -381,7 +381,7 @@
   }
 
   function textoItem(i) {
-    return [i.obsFin, i.data, i.fazenda, i.notaFiscal, i.fornecedor, i.sc, i.etapa, i.origem, i.solicitadoPor, i.almox.frota, i.almox.por, i.obsSolicitacao].join(' ');
+    return [i.obsFin, i.data, i.fazenda, i.notaFiscal, i.fornecedor, i.sc, i.etapa, i.origem, i.solicitadoPor, i.almox.frotaTexto, i.almox.por, i.obsSolicitacao].join(' ');
   }
 
   /* ---------- Colunas com filtro digitado (como na Conferência) ---------- */
@@ -396,7 +396,7 @@
     { chave: 'os', titulo: 'OS', texto: i => ehOs(i) ? i.notaFiscal : '' },
     { chave: 'fornecedor', titulo: 'Fornecedor', texto: i => i.fornecedor },
     { chave: 'valor', titulo: 'Valor', direita: true, texto: i => i.valor === null ? '' : moeda(i.valor) + ' ' + Number(i.valor).toFixed(2).replace('.', ',') },
-    { chave: 'etapa', titulo: 'Etapa', texto: i => [i.etapa, i.almox.situacao, i.almox.frota, i.almox.por, i.urgencia ? 'urgente ' + i.urgencia : '', i.duplicadaDe.length ? 'duplicada' : ''].join(' ') },
+    { chave: 'etapa', titulo: 'Etapa', texto: i => [i.etapa, i.almox.situacao, i.almox.frotaTexto, i.almox.por, i.urgencia ? 'urgente ' + i.urgencia : '', i.duplicadaDe.length ? 'duplicada' : ''].join(' ') },
     { chave: 'obsFin', titulo: 'Obs. financeiro', texto: i => i.obsFin || '' },
     { chave: null, titulo: 'Processo' }
   ];
@@ -553,7 +553,7 @@
       const tdEtapa = criar('td');
       tdEtapa.appendChild(criar('span', 'chip ' + (CLASSE[i.etapa] || 'e-pronta'), i.etapa));
       const a = i.almox;
-      if (a.situacao === 'Recebido') tdEtapa.appendChild(criar('span', 'sub', 'Recebido ' + a.dataRecebimento + (a.frota ? ' · Frota ' + a.frota : '') + (a.por ? ' · ' + a.por : '')));
+      if (a.situacao === 'Recebido') tdEtapa.appendChild(criar('span', 'sub', 'Recebido ' + a.dataRecebimento + (a.frotaTexto ? ' · ' + a.frotaTexto : '') + (a.por ? ' · ' + a.por : '')));
       else if (a.situacao === 'Devolvida') tdEtapa.appendChild(criar('span', 'sub devolvida', '⤺ DEVOLVIDA ao fornecedor por ' + a.por + ': ' + (a.obs || '') + ' (só consulta)'));
       else if (a.situacao) tdEtapa.appendChild(criar('span', 'sub alerta', a.situacao + (a.obs ? ' · ' + a.obs : '')));
       if (i.scDivergente) tdEtapa.appendChild(criar('span', 'sub alerta', 'SC informada diferente da declarada'));
@@ -806,7 +806,7 @@
     ];
     if (a.situacao) {
       linhas.push(['SC informada pelo almoxarifado', (a.sc || '—') + (it.scDivergente ? '  (DIFERENTE da declarada)' : a.sc && it.sc ? '  (confere)' : '')]);
-      linhas.push(['Frota', a.frota], ['Obs. do almoxarifado', a.obs], ['Confirmado por', a.por + (a.em ? ' em ' + a.em : '')]);
+      linhas.push(['Frota / modelo', a.frotaTexto], ['Obs. do almoxarifado', a.obs], ['Confirmado por', a.por + (a.em ? ' em ' + a.em : '')]);
     }
     linhas.push(['Etapa', it.etapa], ['Baixada em', it.dataConferencia], ['Obs. da conferência', it.obsConferencia]);
     return linhas;
@@ -906,7 +906,7 @@
   function carimboDe(it) {
     const a = it.almox || {};
     if (a.situacao !== 'Recebido') return null;
-    return ['RECEBIDO · ' + (it.fazenda || ''), a.dataRecebimento, a.sc ? (a.sc === 'Sem SC' ? 'Sem SC' : 'SC ' + a.sc) : '', a.frota ? 'Frota ' + a.frota : '', a.por ? 'por ' + a.por : '', Comum.obsCarimbo(a.obs)];
+    return ['RECEBIDO · ' + (it.fazenda || ''), a.dataRecebimento, a.sc ? (a.sc === 'Sem SC' ? 'Sem SC' : 'SC ' + a.sc) : '', a.frotaTexto || '', a.por ? 'por ' + a.por : '', Comum.obsCarimbo(a.obs)];
   }
 
   async function imprimirProcesso() {
