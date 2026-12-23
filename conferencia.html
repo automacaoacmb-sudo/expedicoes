@@ -266,6 +266,23 @@
   }
   .chip-filtro:hover { border-color: #a7c4b1; }
   .chip-filtro.ativo { border-color: #a7c4b1; background: var(--cor-realce); color: var(--cor-primaria); font-weight: 700; }
+  .cartao-num.grupos { color: #1d4ed8; border-color: #c7d6f5; }
+  .cartao-num.grupos.ativo { background: #eaf0fd; border-color: #8aa8e8; }
+  .chip-etapa.e-grupo { background: #eaf0fd; color: #1d4ed8; box-shadow: inset 0 0 0 1px #c7d6f5; margin-right: 4px; }
+  .chip-etapa.e-grupo.vencido { background: #fdecec; color: #b91c1c; box-shadow: inset 0 0 0 1px #f2c4c4; }
+  .chip-etapa.e-grupo::before { display: none; }
+  #painelGrupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; margin: 10px 14px; flex: none; max-height: 38vh; overflow-y: auto; }
+  #painelGrupos[hidden], #notaGrupo[hidden] { display: none; }
+  .grupo-card { border: 1.5px solid #c7d6f5; border-radius: 10px; padding: 9px 12px; background: #fff; font-size: 13px; }
+  .grupo-card.ativo { border-color: #1d4ed8; background: #f3f6fe; }
+  .grupo-card.vencido { border-color: #f2c4c4; }
+  .grupo-card .gt { font-weight: 800; color: #1d4ed8; }
+  .grupo-card.vencido .gt::after { content: " · vencido"; color: #b91c1c; }
+  .grupo-card .go { margin: 2px 0 6px; overflow-wrap: anywhere; }
+  .grupo-card .barra-prog { height: 7px; background: #e5e9f2; border-radius: 99px; overflow: hidden; margin: 5px 0; }
+  .grupo-card .barra-prog span { display: block; height: 100%; background: #2f7d55; }
+  .grupo-card .gs { color: #6b776f; font-size: 12px; margin-bottom: 7px; }
+  .grupo-card .gs b { color: #2f7d55; }
   .chip-urgentes { border-color: #f4cdb3; color: #b8501c; }
   .chip-urgentes.ativo { background: #fdeee4; border-color: #e8a57d; color: #a3440f; }
 
@@ -661,6 +678,7 @@
 
     </div>
 
+    <div id="painelGrupos" hidden></div>
     <div class="barra-selecao" id="barraSelecao" hidden>
       <span id="contaSelecao"></span>
       <button type="button" class="botao-topo" id="botaoImprimirSel">🖨 Imprimir selecionadas</button>
@@ -725,7 +743,7 @@
       </section>
       <section class="modal-dados">
         <div class="cabeca-painel">
-          <div><span class="chip-etapa" id="notaEtapa"></span><div style="margin-top:6px"><strong>Dados da conferência</strong></div></div>
+          <div><span class="chip-etapa" id="notaEtapa"></span> <span class="chip-etapa e-grupo" id="notaGrupo" hidden></span><div style="margin-top:6px"><strong>Dados da conferência</strong></div></div>
         </div>
         <div class="resumo" id="notaResumo"></div>
         <div class="bloco-info alerta" id="notaDivergencia" hidden></div>
@@ -869,6 +887,7 @@
   let filtroEtapa = '';
   let filtroDuplicadas = false; // botão "⚠ Possíveis duplicadas": mostra só elas, para tratar à parte
   let filtroUrgentes = false;   // atalho "⚑ Urgentes": só as que o financeiro pediu prioridade
+  let filtroGrupos = false, filtroGrupo = 0; // atalho "▦ Grupos" do financeiro e o grupo aberto (0 = todos)
   // etapas em que o conferente tem algo a fazer (marca "● Ação conferente" na linha)
   const ETAPAS_ACAO = ['Nota solicitada', 'Fazenda errada', 'Divergência', 'Faltam dados'];
   let atualizando = false;      // mostrando a lista guardada no aparelho enquanto a nova chega
@@ -1054,6 +1073,76 @@
     }
   }
 
+  /* ---------- Grupos do financeiro: o conferente só consulta (o andamento é contado na hora, com o que está na tela) ---------- */
+  function andamentoGrupo(g) {
+    const c = { total: 0, baixadas: 0, prontas: 0, aguardando: 0, outras: 0, devolvidas: 0 };
+    const pend = {}, baix = {};
+    dados.pendentes.forEach(function(i) { pend[i.id] = i; });
+    dados.resolvidas.forEach(function(i) { baix[i.id] = true; });
+    g.baixadas.forEach(function(id) { baix[id] = true; });
+    g.notas.forEach(function(id) {
+      const i = pend[id];
+      if (!i && !baix[id]) return; // excluída ou juntada
+      c.total++;
+      if (!i) c.baixadas++;
+      else if (i.etapa === 'Devolvida') c.devolvidas++;
+      else if (i.etapa === 'Confirmada pelo almoxarifado') c.prontas++;
+      else if (i.etapa === 'Aguardando almoxarifado') c.aguardando++;
+      else c.outras++;
+    });
+    c.abertas = c.prontas + c.aguardando + c.outras;
+    return c;
+  }
+  function gruposAbertos() {
+    return (dados.grupos || []).filter(function(g) { return andamentoGrupo(g).abertas > 0; })
+      .sort(function(a, b) { const x = a.limite || '9', y = b.limite || '9'; return x < y ? -1 : x > y ? 1 : a.n - b.n; });
+  }
+  function grupoDe(item) {
+    return (dados.grupos || []).filter(function(g) { return g.notas.indexOf(String(item.id)) !== -1; })[0] || null;
+  }
+  function hojeIso() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function grupoVencido(g) { return !!g.limite && g.limite < hojeIso(); }
+  function diaMes(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+  function rotuloGrupo(g) { return '▦ Grupo ' + g.n + (g.limite ? (grupoVencido(g) ? ' · venceu ' : ' · até ') + diaMes(g.limite) : ''); }
+  // ordem de prioridade: grupos pela data limite (os sem data depois), urgentes avulsas, demais
+  function mapaPrioridade() {
+    const m = {};
+    const abertos = gruposAbertos();
+    abertos.forEach(function(g, k) { g.notas.forEach(function(id) { if (m[id] === undefined) m[id] = k; }); });
+    return function(item) { const k = m[item.id]; return k !== undefined ? k : abertos.length + (item.urgencia ? 0 : 1); };
+  }
+  function desenharGrupos() {
+    const painel = $('painelGrupos'), abertos = gruposAbertos();
+    if (filtroGrupo && !abertos.some(function(g) { return g.n === filtroGrupo; })) filtroGrupo = 0; // terminou ou foi desfeito
+    painel.hidden = !(abaAtual === 'pendentes' && filtroGrupos);
+    painel.innerHTML = '';
+    if (painel.hidden) return;
+    if (!abertos.length) { painel.appendChild(criar('div', 'gs', 'Nenhum grupo em aberto no momento.')); return; }
+    abertos.forEach(function(g) {
+      const c = andamentoGrupo(g);
+      const card = criar('div', 'grupo-card' + (filtroGrupo === g.n ? ' ativo' : '') + (grupoVencido(g) ? ' vencido' : ''));
+      card.appendChild(criar('div', 'gt', 'Grupo ' + g.n + (g.limite ? ' · até ' + diaMes(g.limite) + '/' + g.limite.slice(0, 4) : ' · sem data limite') + ' · ' + g.por));
+      if (g.obs) card.appendChild(criar('div', 'go', g.obs));
+      const barra = criar('div', 'barra-prog'), enche = criar('span');
+      enche.style.width = Math.round(c.baixadas / Math.max(1, c.total - c.devolvidas) * 100) + '%';
+      barra.appendChild(enche);
+      card.appendChild(barra);
+      const s = criar('div', 'gs', c.baixadas + ' de ' + c.total + ' baixadas');
+      if (c.prontas) { s.appendChild(document.createTextNode(' · ')); s.appendChild(criar('b', '', c.prontas + (c.prontas === 1 ? ' pronta para você' : ' prontas para você'))); }
+      const mais = [];
+      if (c.aguardando) mais.push(c.aguardando + ' aguardando o almoxarifado');
+      if (c.outras) mais.push(c.outras + ' com dados ou divergência a resolver');
+      if (c.devolvidas) mais.push(c.devolvidas + ' devolvida(s) ao fornecedor');
+      if (mais.length) s.appendChild(document.createTextNode(' · ' + mais.join(' · ')));
+      card.appendChild(s);
+      const ver = criar('button', 'botao-limpar', filtroGrupo === g.n ? 'Ver todos os grupos' : 'Ver notas');
+      ver.type = 'button';
+      ver.onclick = function() { filtroGrupo = filtroGrupo === g.n ? 0 : g.n; desenhar(); };
+      card.appendChild(ver);
+      painel.appendChild(card);
+    });
+  }
+
   function calcularVisiveis(semFiltroEtapa, semFiltroOrigem, semFiltroDuplicadas) {
     const f = filtros[abaAtual];
     const ativos = Object.keys(f)
@@ -1063,6 +1152,10 @@
     const ord = ordenacao[abaAtual];
     const colOrd = COLUNAS.filter(function(c) { return c.chave === ord.chave; })[0] || {};
     const chaveOrd = ord.chave === 'etapa' ? 'etapaTexto' : ord.chave;
+    // só na ordem padrão das pendências; ordenou por uma coluna, vale a escolha do conferente
+    const prioridade = abaAtual === 'pendentes' && ord.chave === 'dataTs' && ord.dir === 1 ? mapaPrioridade() : null;
+    const doGrupo = {};
+    if (filtroGrupos && abaAtual === 'pendentes') gruposAbertos().forEach(function(g) { if (!filtroGrupo || g.n === filtroGrupo) g.notas.forEach(function(id) { doGrupo[id] = true; }); });
 
     return dados[abaAtual]
       .filter(function(item) {
@@ -1073,20 +1166,20 @@
         // urgentes e duplicadas só existem nas pendências
         if (!semFiltroDuplicadas && abaAtual === 'pendentes' && filtroDuplicadas && !(item.duplicadaDe && item.duplicadaDe.length)) return false;
         if (!semFiltroDuplicadas && abaAtual === 'pendentes' && filtroUrgentes && !item.urgencia) return false;
+        if (!semFiltroDuplicadas && abaAtual === 'pendentes' && filtroGrupos && !doGrupo[item.id]) return false;
         for (let i = 0; i < ativos.length; i++) {
           if (normalizar(textoDaColuna(item, ativos[i][0])).indexOf(ativos[i][1]) === -1) return false;
         }
         return !busca || normalizar(textoBusca(item)).indexOf(busca) !== -1;
       })
       .sort(function(a, b) {
-        // na ordem padrão das pendências, as urgentes (pedido do financeiro) vêm antes de tudo
         if (filtroDuplicadas && !semFiltroDuplicadas) {
           const na = String(a.notaFiscal || '').replace(/\D/g, '').replace(/^0+/, ''), nb = String(b.notaFiscal || '').replace(/\D/g, '').replace(/^0+/, '');
           if (na !== nb) return na < nb ? -1 : 1;
           return a.id - b.id;
         }
-        const urg = abaAtual === 'pendentes' && ord.chave === 'dataTs' ? (b.urgencia ? 1 : 0) - (a.urgencia ? 1 : 0) : 0;
-        return urg || ord.dir * comparar(a[chaveOrd], b[chaveOrd], colOrd.tipo) || (a.linha - b.linha);
+        // na ordem padrão, os grupos e as urgentes (pedidos do financeiro) vêm antes
+        return (prioridade ? prioridade(a) - prioridade(b) : 0) || ord.dir * comparar(a[chaveOrd], b[chaveOrd], colOrd.tipo) || (a.linha - b.linha);
       });
   }
 
@@ -1109,6 +1202,7 @@
     $('abaPendentes').className = abaAtual === 'pendentes' ? 'ativa' : '';
     $('abaResolvidas').className = abaAtual === 'resolvidas' ? 'ativa' : '';
     $('legendaPrioridade').hidden = abaAtual !== 'pendentes';
+    desenharGrupos();
     desenharCartoes();
     desenharCabecalho();
     atualizarLista();
@@ -1122,7 +1216,7 @@
     const porEtapa = function(nome) { return { ativo: abaAtual === 'pendentes' && filtroEtapa === nome, liga: function() { filtroEtapa = nome; } }; };
     const cartoes = [
       Object.assign({ rotulo: 'Todas', numero: dados.pendentes.filter(function(i) { return i.etapa !== 'Devolvida'; }).length, dica: 'Mostrar todas as pendências (limpa os atalhos)', classe: '',
-        ativo: abaAtual === 'pendentes' && !filtroEtapa && !filtroUrgentes && !filtroDuplicadas, liga: function() {} }),
+        ativo: abaAtual === 'pendentes' && !filtroEtapa && !filtroUrgentes && !filtroDuplicadas && !filtroGrupos, liga: function() {} }),
       Object.assign({ rotulo: 'Faltam dados', numero: contar('Faltam dados'), dica: 'Sem fazenda, fornecedor, NF ou valor: complete na nota', classe: 'faltam' }, porEtapa('Faltam dados')),
       Object.assign({ rotulo: 'Aguardando almoxarifado', numero: contar('Aguardando almoxarifado'), dica: 'A fazenda ainda vai confirmar o recebimento', classe: 'aviso' }, porEtapa('Aguardando almoxarifado')),
       Object.assign({ rotulo: 'Confirmadas', numero: contar('Confirmada pelo almoxarifado'), dica: 'Prontas para imprimir e dar baixa', classe: '' }, porEtapa('Confirmada pelo almoxarifado')),
@@ -1130,6 +1224,8 @@
       Object.assign({ rotulo: '⤺ Devolvidas', numero: contar('Devolvida'), dica: 'O almoxarifado devolveu ao fornecedor: só consulta, sem ação', classe: 'perigo' }, porEtapa('Devolvida')),
       { rotulo: '⚑ Urgentes', numero: dados.pendentes.filter(function(i) { return i.urgencia; }).length, dica: 'O financeiro pediu prioridade', classe: 'urgente',
         ativo: abaAtual === 'pendentes' && filtroUrgentes, liga: function() { filtroUrgentes = true; } },
+      { rotulo: '▦ Grupos', numero: gruposAbertos().length, dica: 'Notas que o financeiro agrupou, com data limite', classe: 'grupos',
+        ativo: abaAtual === 'pendentes' && filtroGrupos, liga: function() { filtroGrupos = true; } },
       { rotulo: '⚠ Possíveis duplicadas', numero: dados.pendentes.filter(function(i) { return i.duplicadaDe && i.duplicadaDe.length; }).length, dica: 'Mesmo número e mesmo fornecedor ou valor: abra a nota e use "Juntar"', classe: 'duplicada',
         ativo: abaAtual === 'pendentes' && filtroDuplicadas, liga: function() { filtroDuplicadas = true; } }
     ];
@@ -1139,12 +1235,12 @@
       const b = criar('button', 'cartao-num ' + c.classe + (c.ativo ? ' ativo' : ''));
       b.type = 'button';
       b.title = c.dica + ' (clique para filtrar)';
-      if (c.classe !== 'urgente' && c.classe !== 'duplicada') b.appendChild(criar('span', 'bolha'));
+      if (c.classe !== 'urgente' && c.classe !== 'duplicada' && c.classe !== 'grupos') b.appendChild(criar('span', 'bolha'));
       b.appendChild(criar('span', 'rotulo', c.rotulo));
       b.appendChild(criar('span', 'numero', String(c.numero)));
       b.onclick = function() {
         const jaAtivo = c.ativo;
-        abaAtual = 'pendentes'; filtroEtapa = ''; filtroUrgentes = false; filtroDuplicadas = false;
+        abaAtual = 'pendentes'; filtroEtapa = ''; filtroUrgentes = false; filtroDuplicadas = false; filtroGrupos = false; filtroGrupo = 0;
         if (!jaAtivo) c.liga();
         desenhar();
       };
@@ -1210,6 +1306,8 @@
     filtroOrigem = '';
     filtroDuplicadas = false;
     filtroUrgentes = false;
+    filtroGrupos = false;
+    filtroGrupo = 0;
     $('busca').value = '';
     desenhar();
   }
@@ -1448,6 +1546,8 @@
   function criarCelulaEtapa(item) {
     const td = criar('td', 'etapa');
     if (item.urgencia) td.appendChild(criar('span', 'chip-etapa e-urgente', '⚑ Urgente'));
+    const g = item.conferido ? null : grupoDe(item);
+    if (g) { const cg = criar('span', 'chip-etapa e-grupo' + (grupoVencido(g) ? ' vencido' : ''), rotuloGrupo(g)); cg.title = (g.obs ? g.obs + ' · ' : '') + g.por; td.appendChild(cg); }
     const ORIGEM_CHIP = { 'Contas a Pagar': '💰 Contas a Pagar', 'Expedição': '🚚 Expedição', 'Almoxarifado': '📦 Almoxarifado', 'Conferente': '✓ Conferente' };
     td.appendChild(criar('span', 'chip-etapa e-contas e-origem-' + (item.origem === 'Contas a Pagar' ? 'fin' : 'outra'), ORIGEM_CHIP[item.origem || 'Expedição'] || item.origem));
     if (ehOficinaItem(item) && !item.conferido) {
@@ -1874,7 +1974,9 @@
     for (const aba of ['nota', 'pedido']) {
       for (let i = 0; i < docs[aba].length; i++) {
         const src = docs[aba][i];
-        const imgs = ehPdf(src) ? await pdfParaImagens(src) : [src];
+        let imgs = ehPdf(src) ? await pdfParaImagens(src) : [src];
+        const giro = ajusteDe(docs, aba, i).giro || 0;
+        if (giro) imgs = await Promise.all(imgs.map(function(p) { return girarImagem(p, giro); }));
         const comCarimbo = carimbo && await deveCarimbar(docs, aba, i);
         imgs.forEach(function(p, k) {
           paginas.push({ src: p, carimbo: comCarimbo && k === 0 ? carimbo : null, obsFin: comCarimbo && k === 0 ? obsFinDe(item) : null, legenda: comLegenda && !paginas.length ? legendaDe(item, false) : (comLegenda ? '' : undefined) });
@@ -2122,7 +2224,7 @@
 
   function trocarAba(aba) {
     abaAtual = aba;
-    if (aba === 'resolvidas') { filtroEtapa = ''; filtroUrgentes = false; filtroDuplicadas = false; } // Baixadas mostra tudo
+    if (aba === 'resolvidas') { filtroEtapa = ''; filtroUrgentes = false; filtroDuplicadas = false; filtroGrupos = false; filtroGrupo = 0; } // Baixadas mostra tudo
     desenhar();
   }
 
@@ -2434,6 +2536,9 @@
     const item = notaItem;
     $('notaEtapa').className = 'chip-etapa ' + (ETAPA_CLASSE[item.etapa] || 'e-pronta');
     $('notaEtapa').textContent = item.etapa;
+    const gNota = item.conferido ? null : grupoDe(item);
+    $('notaGrupo').hidden = !gNota;
+    if (gNota) { $('notaGrupo').textContent = rotuloGrupo(gNota) + (gNota.obs ? ' · ' + gNota.obs : ''); $('notaGrupo').className = 'chip-etapa e-grupo' + (grupoVencido(gNota) ? ' vencido' : ''); $('notaGrupo').style.whiteSpace = 'normal'; }
     const resumo = ['Origem: ' + (item.origem || 'Expedição') + (item.solicitadoPor ? ' (' + item.solicitadoPor + ')' : ''), 'Etapa: ' + item.etapa];
     if (item.obsSolicitacao) resumo.push('Obs.: ' + item.obsSolicitacao);
     if (item.obsEnvio) resumo.push('Obs. de envio: ' + item.obsEnvio);
@@ -2769,13 +2874,66 @@
   async function girarDoc(graus) {
     if (!paginasVista.length) return;
     giroDoc = (giroDoc + graus + 360) % 360;
+    guardarGiro(giroDoc);
+    girarMiniatura(docIndice, giroDoc);
+    await aplicarGiro();
+  }
+
+  // redesenha o documento aberto no giro atual (sempre a partir da imagem original)
+  async function aplicarGiro() {
     const vez = ++vezGiro;
-    const novas = await Promise.all(paginasVista.map(function(p) { return girarImagem(p, giroDoc); }));
+    const g = giroDoc;
+    try {
+      const novas = await Promise.all(paginasVista.map(function(p) { return girarImagem(p, g); }));
+      if (vez !== vezGiro) return;
+      await Promise.all(imagensVista().map(function(img, k) {
+        return new Promise(function(r) { img.onload = img.onerror = r; img.src = novas[k] || img.src; });
+      }));
+    } catch (e) { /* não deu para girar: fica como está */ }
     if (vez !== vezGiro) return;
-    await Promise.all(imagensVista().map(function(img, k) {
-      return new Promise(function(r) { img.onload = img.onerror = r; img.src = novas[k] || img.src; });
-    }));
-    if (vez === vezGiro) aplicarZoom();
+    imagensVista().forEach(function(img) { img.style.visibility = ''; });
+    aplicarZoom();
+  }
+
+  // ---------- giro guardado por documento: vale ao reabrir e na impressão ----------
+  function ajustesDaNota(item) {
+    const entrada = cacheDocs[chaveItem(item)];
+    return entrada ? entrada.ajustes : (item.ajustes || {});
+  }
+  function giroGuardado(item, aba, i) { return ((ajustesDaNota(item)[aba] || {})[String(i)] || {}).giro || 0; }
+  function girarMiniatura(i, g) {
+    const m = $('fotoMiniaturas').children[i], img = m && m.querySelector('img');
+    if (img) img.style.transform = g ? 'rotate(' + g + 'deg)' : '';
+  }
+  const girosPendentes = {}; // ainda não gravados: { chave: { item, aba, indice, giro, timer } }
+  let filaGiro = Promise.resolve(); // grava um de cada vez, na ordem dos cliques
+  function giroLocal(item, aba, indice, giro) {
+    const aj = ajustesDaNota(item);
+    const doc = ((aj[aba] = aj[aba] || {})[String(indice)] = aj[aba][String(indice)] || {});
+    if (giro) doc.giro = giro; else delete doc.giro;
+    item.ajustes = aj;
+  }
+  function guardarGiro(giro) {
+    const item = notaItem, aba = abaDoc, indice = docIndice;
+    if (!item) return;
+    giroLocal(item, aba, indice, giro);
+    const k = chaveItem(item) + '|' + aba + '|' + indice;
+    if (girosPendentes[k]) clearTimeout(girosPendentes[k].timer); else salvamentosPendentes++;
+    const p = girosPendentes[k] = { item: item, aba: aba, indice: indice, giro: giro };
+    p.timer = setTimeout(function() { // espera os cliques seguidos e grava só o giro final
+      filaGiro = filaGiro.then(function() {
+        return new Promise(function(fim) {
+          const terminou = function(erro) {
+            if (girosPendentes[k] === p) { delete girosPendentes[k]; salvamentosPendentes--; }
+            if (erro) mostrarAviso('O giro do documento da nota #' + item.id + ' não foi guardado (' + erro + '). Gire de novo para guardar.', false);
+            fim();
+          };
+          google.script.run.withSuccessHandler(function(r) { terminou(r.ok ? '' : r.mensagem); })
+            .withFailureHandler(function(e) { terminou(e.message); })
+            .salvarAjusteDocumento(item.id, aba, indice, 'giro', giro);
+        });
+      });
+    }, 700);
   }
 
   function mostrarDocs() {
@@ -2796,7 +2954,7 @@
         const botao = criar('button');
         botao.type = 'button';
         if (ehPdf(src)) botao.textContent = '📄';
-        else { const img = document.createElement('img'); img.src = src; img.alt = 'Documento ' + (i + 1); botao.appendChild(img); }
+        else { const img = document.createElement('img'); img.src = src; img.alt = 'Documento ' + (i + 1); const gm = giroGuardado(notaItem, abaDoc, i); if (gm) img.style.transform = 'rotate(' + gm + 'deg)'; botao.appendChild(img); }
         botao.onclick = function() { mostrarDoc(i); };
         minis.appendChild(botao);
       });
@@ -2828,6 +2986,7 @@
       if (!r.ok) { mostrarAvisoNota(r.mensagem, false); return; }
       entrada.ajustes = r.ajustes;
       item.ajustes = r.ajustes;
+      Object.keys(girosPendentes).forEach(function(k) { const p = girosPendentes[k]; if (chaveItem(p.item) === chaveItem(item)) giroLocal(item, p.aba, p.indice, p.giro); });
       if (campo === 'tratar') { await montarVista(entrada); if (notaItem === item) { docsAtuais = entrada; mostrarDocs(); if (aba === abaDoc) mostrarDoc(indice); } }
       else atualizarBotoesDoc();
       mostrarAvisoNota(campo === 'tratar' ? (valor ? 'Imagem tratada ✓ (vale para a impressão)' : 'Voltou ao original ✓') : (valor ? 'Carimbo ligado neste documento ✓' : 'Carimbo desligado neste documento ✓'), true);
@@ -2839,6 +2998,7 @@
     setTimeout(atualizarBotoesDoc, 0);
     zerarVista();
     const src = docsAtuais[abaDoc][i];
+    giroDoc = giroGuardado(notaItem, abaDoc, i);
     const area = $('fotoArea');
     area.innerHTML = '';
     const baixar = $('linkBaixarDoc');
@@ -2853,10 +3013,11 @@
         if (notaItem !== item || docIndice !== i) return;
         area.innerHTML = '';
         const pilha = criar('div', 'paginas-pdf');
-        paginas.forEach(function(p, k) { const img = document.createElement('img'); img.src = p; img.alt = 'Página ' + (k + 1); pilha.appendChild(img); });
+        paginas.forEach(function(p, k) { const img = document.createElement('img'); img.src = p; img.alt = 'Página ' + (k + 1); if (giroDoc) img.style.visibility = 'hidden'; pilha.appendChild(img); });
         area.appendChild(pilha);
         paginasVista = paginas;
         aplicarZoom();
+        if (giroDoc) aplicarGiro();
       }, function(erro) {
         if (notaItem !== item) return;
         area.innerHTML = '';
@@ -2870,9 +3031,11 @@
       const img = document.createElement('img');
       img.alt = 'Documento';
       img.src = src;
+      if (giroDoc) img.style.visibility = 'hidden'; // aparece já girada
       area.appendChild(img);
       paginasVista = [src];
       aplicarZoom();
+      if (giroDoc) aplicarGiro();
       baixar.href = src;
       baixar.download = 'nota-' + notaItem.id + '-' + abaDoc + (i + 1) + '.jpg';
     }
