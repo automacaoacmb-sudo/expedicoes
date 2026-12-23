@@ -340,15 +340,20 @@
         <div class="campo">
           <label for="campoSc" class="req">Número da SC</label>
           <input type="text" id="campoSc" autocomplete="off" placeholder="SC que veio com a mercadoria">
-          <label class="check"><input type="checkbox" id="campoSemSc"> Veio sem SC</label>
+          <label class="check"><input type="checkbox" id="campoSemSc"> SEM SC</label>
           <div class="bloco-motivo" id="campoBlocoMotivo" hidden>
-            <label for="campoMotivo" class="req">Por que veio sem SC?</label>
+            <label for="campoMotivo" class="req">Por que está sem SC?</label>
             <textarea id="campoMotivo" placeholder="Explique (mínimo 10 letras)"></textarea>
           </div>
         </div>
         <div class="campo">
-          <label for="campoFrota" class="req">Frota</label>
-          <input type="text" id="campoFrota" autocomplete="off" placeholder="Onde vai ser usado (ex.: Trator 12)">
+          <label for="campoFrota" class="req">N°FT (número da frota)</label>
+          <input type="text" id="campoFrota" autocomplete="off" placeholder="Ex.: 107">
+          <label class="check"><input type="checkbox" id="campoSemFrota"> Sem frota</label>
+        </div>
+        <div class="campo">
+          <label for="campoModelo" class="req">Modelo Maq/benf.</label>
+          <input type="text" id="campoModelo" autocomplete="off" placeholder="Ex.: BH2025, VALTRA S353, COLH 8230, ARMAZEM">
         </div>
         <div class="campo">
           <label class="check"><input type="checkbox" id="campoParcial"> Recebido parcial</label>
@@ -357,7 +362,7 @@
             <textarea id="campoItensParcial" placeholder="Ex.: recebi 3 pneus; 1 voltou com defeito (mínimo 10 letras)"></textarea>
           </div>
         </div>
-        <div class="campo">
+        <div class="campo" id="blocoSemNota">
           <label class="check"><input type="checkbox" id="semNota"> Estou sem a nota fiscal</label>
           <p class="dica">O conferente anexa a nota. Quando ela chegar aqui, já sai com o carimbo deste recebimento para imprimir.</p>
         </div>
@@ -392,13 +397,21 @@
       <div class="campo">
         <label for="nnSc" class="req">Número da SC</label>
         <input type="text" id="nnSc" autocomplete="off" placeholder="SC que veio com a mercadoria">
-        <label class="check"><input type="checkbox" id="nnSemSc"> Veio sem SC</label>
+        <label class="check"><input type="checkbox" id="nnSemSc"> SEM SC</label>
         <div class="bloco-motivo" id="nnBlocoMotivo" hidden>
-          <label for="nnMotivo" class="req">Por que veio sem SC?</label>
+          <label for="nnMotivo" class="req">Por que está sem SC?</label>
           <textarea id="nnMotivo" placeholder="Explique (mínimo 10 letras)"></textarea>
         </div>
       </div>
-      <div class="campo"><label for="nnFrota" class="req">Frota</label><input type="text" id="nnFrota" autocomplete="off" placeholder="Onde vai ser usado (ex.: Trator 12)"></div>
+      <div class="campo">
+          <label for="nnFrota" class="req">N°FT (número da frota)</label>
+          <input type="text" id="nnFrota" autocomplete="off" placeholder="Ex.: 107">
+          <label class="check"><input type="checkbox" id="nnSemFrota"> Sem frota</label>
+        </div>
+        <div class="campo">
+          <label for="nnModelo" class="req">Modelo Maq/benf.</label>
+          <input type="text" id="nnModelo" autocomplete="off" placeholder="Ex.: BH2025, VALTRA S353, COLH 8230, ARMAZEM">
+        </div>
       <div class="campo"><label for="nnObs">Observações</label><textarea id="nnObs" placeholder="Faltou item, avaria..."></textarea></div>
       <details class="opcional">
         <summary>Preencher dados da nota à mão (opcional)</summary>
@@ -423,7 +436,15 @@
         <div class="linha-data"><input type="date" id="solData"><button type="button" class="botao-sec" id="solHoje">Hoje</button></div>
       </div>
       <div class="campo"><label for="solSc">Número da SC (se tiver)</label><input type="text" id="solSc" autocomplete="off"></div>
-      <div class="campo"><label for="solFrota" class="req">Frota</label><input type="text" id="solFrota" autocomplete="off" placeholder="Onde vai ser usado"></div>
+      <div class="campo">
+          <label for="solFrota" class="req">N°FT (número da frota)</label>
+          <input type="text" id="solFrota" autocomplete="off" placeholder="Ex.: 107">
+          <label class="check"><input type="checkbox" id="solSemFrota"> Sem frota</label>
+        </div>
+        <div class="campo">
+          <label for="solModelo" class="req">Modelo Maq/benf.</label>
+          <input type="text" id="solModelo" autocomplete="off" placeholder="Ex.: BH2025, VALTRA S353, COLH 8230, ARMAZEM">
+        </div>
       <div class="erro-form" id="erroSolicitar" hidden></div>
       <button class="botao" id="botaoEnviarSolicitacao" style="width:100%">Pedir a nota ao conferente</button>
     </div>
@@ -549,7 +570,7 @@
   }
 
   function textoBusca(i) {
-    return normalizar([i.notaFiscal, i.fornecedor, i.motorista, i.obsEnvio, i.obsSolicitacao, i.data, i.resposta && i.resposta.frota].join(' '));
+    return normalizar([i.notaFiscal, i.fornecedor, i.motorista, i.obsEnvio, i.obsSolicitacao, i.data, i.resposta && i.resposta.frotaTexto].join(' '));
   }
 
   function mostrarLista() {
@@ -684,7 +705,9 @@
     $('campoMotivo').value = partes.motivo;
     atualizarSemSc('campo');
     $('semNota').checked = !!item.notaPedida;
-    $('campoFrota').value = r ? r.frota : '';
+    // só para o que saiu da expedição ou do próprio almoxarifado (já marcada: aparece, para poder desmarcar)
+    $('blocoSemNota').hidden = !(item.notaPedida || item.origem === 'Expedição' || item.origem === 'Almoxarifado');
+    preencherFrota('campo', r ? r.frota : '', r ? r.modelo : '');
     const parcial = /^RECEBIDO PARCIAL: ([\s\S]*?)(?: \| ([\s\S]*))?$/.exec(partes.obs || '');
     $('campoParcial').checked = !!parcial;
     $('campoItensParcial').value = parcial ? parcial[1] : '';
@@ -709,8 +732,8 @@
     atualizarSituacao();
     atualizarFalta();
     const bloqueada = item.baixada;
-    ['botaoSim', 'botaoOutra', 'botaoDevolver', 'campoParcial', 'campoItensParcial', 'campoData', 'campoSc', 'campoSemSc', 'campoMotivo', 'semNota', 'campoFrota', 'campoObs', 'botaoSalvar', 'botaoHoje'].forEach(id => { $(id).disabled = bloqueada; });
-    if (!bloqueada) atualizarSemSc('campo');
+    ['botaoSim', 'botaoOutra', 'botaoDevolver', 'campoParcial', 'campoItensParcial', 'campoData', 'campoSc', 'campoSemSc', 'campoMotivo', 'semNota', 'campoFrota', 'campoSemFrota', 'campoModelo', 'campoObs', 'botaoSalvar', 'botaoHoje'].forEach(id => { $(id).disabled = bloqueada; });
+    if (!bloqueada) { atualizarSemSc('campo'); atualizarSemFrota('campo'); }
     if (bloqueada) { $('jaRespondida').hidden = false; $('jaRespondida').textContent = 'Esta nota já foi baixada pelo conferente. Para mudar algo, fale com ele.'; }
     mostrar('telaNota');
 
@@ -907,7 +930,8 @@
     else if (situacao === 'Recebido') {
       if (!$('campoData').value) falta.push('data');
       if ($('campoSemSc').checked ? $('campoMotivo').value.trim().length < MIN_MOTIVO : !$('campoSc').value.trim()) falta.push($('campoSemSc').checked ? 'motivo sem SC' : 'SC');
-      if (!$('campoFrota').value.trim()) falta.push('frota');
+      if (!$('campoSemFrota').checked && !/\d/.test($('campoFrota').value)) falta.push('N°FT');
+      if (!$('campoModelo').value.trim()) falta.push('modelo');
       if ($('campoParcial').checked && $('campoItensParcial').value.trim().length < MIN_MOTIVO) falta.push('itens do recebido parcial');
     } else if (situacao === 'Devolvida' && $('campoObs').value.trim().length < MIN_MOTIVO) falta.push('motivo da devolução');
     const el = $('faltaForm');
@@ -929,7 +953,7 @@
     $(caixa).scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
-  /* ---------- SC: número, ou "Veio sem SC" com o motivo (mínimo 10 letras) ---------- */
+  /* ---------- SC: número, ou "SEM SC" com o motivo (mínimo 10 letras) ---------- */
   const SEM_SC = 'Sem SC';
   const MIN_MOTIVO = 10;
 
@@ -944,12 +968,35 @@
   function lerSc(p, caixa) {
     if ($(p + 'SemSc').checked) {
       const motivo = $(p + 'Motivo').value.trim();
-      if (motivo.length < MIN_MOTIVO) { erroEm(caixa, 'Explique por que veio sem SC (mínimo ' + MIN_MOTIVO + ' letras).', p + 'Motivo'); return null; }
+      if (motivo.length < MIN_MOTIVO) { erroEm(caixa, 'Explique por que está sem SC (mínimo ' + MIN_MOTIVO + ' letras).', p + 'Motivo'); return null; }
       return { sc: '', semSc: true, motivoSemSc: motivo };
     }
     const sc = $(p + 'Sc').value.trim();
-    if (!sc) { erroEm(caixa, 'Informe o número da SC, ou marque "Veio sem SC" e explique.', p + 'Sc'); return null; }
+    if (!sc) { erroEm(caixa, 'Informe o número da SC, ou marque "SEM SC" e explique.', p + 'Sc'); return null; }
     return { sc: sc, semSc: false, motivoSemSc: '' };
+  }
+
+  /* ---------- N°FT (ou "Sem frota") e Modelo Maq/benf. ---------- */
+  const SEM_FROTA = 'Sem frota';
+  function atualizarSemFrota(p) {
+    const sem = $(p + 'SemFrota').checked;
+    $(p + 'Frota').disabled = sem || $(p + 'SemFrota').disabled;
+    if (sem) $(p + 'Frota').value = '';
+  }
+  // resposta antiga (um campo só): com número vai para o N°FT; sem número era o lugar/máquina e vai para o modelo
+  function preencherFrota(p, frota, modelo) {
+    const antigaSemNumero = !!frota && !modelo && !/\d/.test(frota);
+    $(p + 'SemFrota').checked = frota === SEM_FROTA || antigaSemNumero;
+    $(p + 'Frota').value = frota === SEM_FROTA || antigaSemNumero ? '' : (frota || '');
+    $(p + 'Modelo').value = antigaSemNumero ? frota : (modelo || '');
+    atualizarSemFrota(p);
+  }
+  // Devolve { frota, semFrota, modelo } ou null (e mostra o erro).
+  function lerFrota(p, caixa) {
+    const sem = $(p + 'SemFrota').checked, frota = $(p + 'Frota').value.trim(), modelo = $(p + 'Modelo').value.trim();
+    if (!sem && !/\d/.test(frota)) { erroEm(caixa, frota ? 'O N°FT precisa ter o número da frota. Se não tem, marque "Sem frota".' : 'Informe o N°FT, ou marque "Sem frota".', p + 'Frota'); return null; }
+    if (!modelo) { erroEm(caixa, 'Informe o Modelo Maq/benf.', p + 'Modelo'); return null; }
+    return { frota: sem ? SEM_FROTA : frota, semFrota: sem, modelo: modelo };
   }
 
   // A obs. gravada fica "Sem SC: motivo | obs" (igual ao servidor).
@@ -968,23 +1015,24 @@
     let sc = null;
     if (situacao === 'Recebido') {
       envio.dataRecebimento = $('campoData').value;
-      envio.frota = $('campoFrota').value.trim();
       if (!envio.dataRecebimento) return erroEm('erroForm', 'Informe a data de recebimento.', 'campoData');
       if (envio.dataRecebimento > hojeLocal()) return erroEm('erroForm', 'A data de recebimento não pode ser no futuro.', 'campoData');
       sc = lerSc('campo', 'erroForm');
       if (!sc) return;
-      if (!envio.frota) return erroEm('erroForm', 'Informe a frota.', 'campoFrota');
+      const ft = lerFrota('campo', 'erroForm');
+      if (!ft) return;
+      Object.assign(envio, ft);
       if ($('campoParcial').checked) {
         const itensParcial = $('campoItensParcial').value.trim();
         if (itensParcial.length < MIN_MOTIVO) return erroEm('erroForm', 'Recebido parcial: diga o que recebeu e o que não veio ou voltou (mínimo ' + MIN_MOTIVO + ' letras).', 'campoItensParcial');
         envio.obs = 'RECEBIDO PARCIAL: ' + itensParcial + (envio.obs ? ' | ' + envio.obs : '');
       }
-      Object.assign(envio, sc, { semNota: $('semNota').checked });
+      Object.assign(envio, sc, { semNota: $('semNota').checked && !$('blocoSemNota').hidden });
     }
     // A tela já vai para a próxima; a resposta é gravada em segundo plano. Se falhar, a nota volta para
     // "A responder" e aparece o aviso para responder de novo.
     const antes = { resposta: item.resposta, notaPedida: item.notaPedida };
-    item.resposta = { situacao: situacao, dataRecebimento: envio.dataRecebimento || '', sc: sc ? (sc.semSc ? SEM_SC : sc.sc) : '', frota: envio.frota || '', obs: sc ? juntarMotivo(sc, envio.obs) : envio.obs, por: nome(), em: 'gravando...' };
+    item.resposta = { situacao: situacao, dataRecebimento: envio.dataRecebimento || '', sc: sc ? (sc.semSc ? SEM_SC : sc.sc) : '', frota: envio.frota || '', modelo: envio.modelo || '', frotaTexto: envio.modelo ? (envio.semFrota ? '' : 'FT ' + envio.frota + ' · ') + envio.modelo : '', obs: sc ? juntarMotivo(sc, envio.obs) : envio.obs, por: nome(), em: 'gravando...' };
     if (situacao === 'Recebido') item.notaPedida = envio.semNota;
     const rotulo = 'NF/OS ' + (item.notaFiscal || '(sem número)') + ' (Nº ' + item.id + ')';
     const proxima = visiveis.find(x => x !== item && !x.resposta && !x.baixada);
@@ -1043,7 +1091,8 @@
 
   /* ---------- Novo recebimento (já confirmado) / chegou sem nota ---------- */
   function abrirNovaNota() {
-    ['nnArquivos', 'nnNF', 'nnFornecedor', 'nnValor', 'nnObs', 'nnSc', 'nnMotivo', 'nnFrota'].forEach(id => { $(id).value = ''; });
+    ['nnArquivos', 'nnNF', 'nnFornecedor', 'nnValor', 'nnObs', 'nnSc', 'nnMotivo'].forEach(id => { $(id).value = ''; });
+    preencherFrota('nn', '', '');
     $('nnSemSc').checked = false;
     atualizarSemSc('nn');
     $('nnData').value = hojeLocal();
@@ -1062,16 +1111,16 @@
     if (data > hojeLocal()) return erroEm('erroNovaNota', 'A data de recebimento não pode ser no futuro.', 'nnData');
     const sc = lerSc('nn', 'erroNovaNota');
     if (!sc) return;
-    const frota = $('nnFrota').value.trim();
-    if (!frota) return erroEm('erroNovaNota', 'Informe a frota.', 'nnFrota');
+    const ft = lerFrota('nn', 'erroNovaNota');
+    if (!ft) return;
     const valor = $('nnValor').value.trim();
     const botao = $('botaoEnviarNota');
     botao.disabled = true;
     botao.textContent = 'Enviando...';
     try {
       const lista = await Comum.enquadrarTodas(await lerArquivos(arquivos));
-      const r = await api('almoxEnviarNota', Object.assign(acesso(), sc, {
-        nome: nome(), arquivos: lista, dataRecebimento: data, frota: frota, obs: $('nnObs').value.trim(),
+      const r = await api('almoxEnviarNota', Object.assign(acesso(), sc, ft, {
+        nome: nome(), arquivos: lista, dataRecebimento: data, obs: $('nnObs').value.trim(),
         dados: { notaFiscal: $('nnNF').value.trim(), fornecedor: $('nnFornecedor').value.trim(), valor: valor === '' ? '' : valor.replace(/\./g, '').replace(',', '.') }
       }), 180000);
       abaAtual = 'respondida';
@@ -1087,7 +1136,8 @@
   }
 
   function abrirSolicitar() {
-    ['solDescricao', 'solFornecedor', 'solSc', 'solFrota'].forEach(id => { $(id).value = ''; });
+    ['solDescricao', 'solFornecedor', 'solSc'].forEach(id => { $(id).value = ''; });
+    preencherFrota('sol', '', '');
     $('solData').value = hojeLocal();
     $('solData').max = hojeLocal();
     $('erroSolicitar').hidden = true;
@@ -1099,12 +1149,14 @@
     $('erroSolicitar').hidden = true;
     const pedido = Object.assign(acesso(), {
       nome: nome(), descricao: $('solDescricao').value.trim(), fornecedor: $('solFornecedor').value.trim(),
-      dataRecebimento: $('solData').value, sc: $('solSc').value.trim(), frota: $('solFrota').value.trim()
+      dataRecebimento: $('solData').value, sc: $('solSc').value.trim()
     });
     if (!pedido.descricao) return erroEm('erroSolicitar', 'Descreva o que chegou.', 'solDescricao');
     if (!pedido.dataRecebimento) return erroEm('erroSolicitar', 'Informe a data de recebimento.', 'solData');
     if (pedido.dataRecebimento > hojeLocal()) return erroEm('erroSolicitar', 'A data de recebimento não pode ser no futuro.', 'solData');
-    if (!pedido.frota) return erroEm('erroSolicitar', 'Informe a frota.', 'solFrota');
+    const ft = lerFrota('sol', 'erroSolicitar');
+    if (!ft) return;
+    Object.assign(pedido, ft);
     const botao = $('botaoEnviarSolicitacao');
     botao.disabled = true;
     botao.textContent = 'Enviando...';
@@ -1126,7 +1178,7 @@
   function carimboDe(item) {
     const r = item.resposta;
     if (!r || r.situacao !== 'Recebido') return null;
-    return ['RECEBIDO ' + (dados.fazenda ? '· ' + dados.fazenda : ''), dataBR(r.dataRecebimento), r.sc ? (r.sc === SEM_SC ? SEM_SC : 'SC ' + r.sc) : '', 'Frota ' + r.frota, 'por ' + r.por, Comum.obsCarimbo(r.obs)];
+    return ['RECEBIDO ' + (dados.fazenda ? '· ' + dados.fazenda : ''), dataBR(r.dataRecebimento), r.sc ? (r.sc === SEM_SC ? SEM_SC : 'SC ' + r.sc) : '', r.frotaTexto, 'por ' + r.por, Comum.obsCarimbo(r.obs)];
   }
 
   async function imprimirNotas(itens, botao) {
@@ -1141,7 +1193,7 @@
         const r = item.resposta;
         folhas.push({
           titulo: 'NF/OS ' + (item.notaFiscal || '(sem número)') + (item.fazenda ? ' — ' + item.fazenda : ''),
-          linhas: dadosDaNota(item).concat(r ? [['Resposta do almoxarifado', r.situacao + (r.dataRecebimento ? ' em ' + dataBR(r.dataRecebimento) : '') + (r.frota ? ' · Frota ' + r.frota : '') + ' · ' + r.por]] : []),
+          linhas: dadosDaNota(item).concat(r ? [['Resposta do almoxarifado', r.situacao + (r.dataRecebimento ? ' em ' + dataBR(r.dataRecebimento) : '') + (r.frotaTexto ? ' · ' + r.frotaTexto : '') + ' · ' + r.por]] : []),
           documentos: d.docs.map((src, k) => ({ src: src, legenda: 'NF/OS ' + (item.notaFiscal || '') + ' · documento ' + (k + 1), carimbo: carimbo }))
             .concat(d.pedido.map((src, k) => ({ src: src, legenda: 'Pedido de compra · ' + (k + 1) })))
         });
@@ -1203,8 +1255,9 @@
   $('fotoArea').ondblclick = () => { if (paginasVista.length) { zoomDoc = zoomDoc === 1 ? 2 : 1; aplicarZoom(); } };
   $('campoSemSc').onchange = () => atualizarSemSc('campo');
   $('nnSemSc').onchange = () => atualizarSemSc('nn');
+  ['campo', 'nn', 'sol'].forEach(p => { $(p + 'SemFrota').onchange = () => { atualizarSemFrota(p); atualizarFalta(); }; });
   $('botaoSalvar').onclick = salvar;
-  ['campoData', 'campoSc', 'campoMotivo', 'campoFrota'].forEach(id => { $(id).addEventListener('input', atualizarFalta); });
+  ['campoData', 'campoSc', 'campoMotivo', 'campoFrota', 'campoModelo'].forEach(id => { $(id).addEventListener('input', atualizarFalta); });
   $('campoSemSc').addEventListener('change', atualizarFalta);
   $('botaoHoje').addEventListener('click', atualizarFalta);
   $('vistaMaisMenu').onclick = () => { const o = $('vistaMaisOpcoes'); o.hidden = !o.hidden; $('vistaMaisMenu').setAttribute('aria-expanded', String(!o.hidden)); };
