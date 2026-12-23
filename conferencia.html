@@ -343,6 +343,11 @@
   .e-confirmada { background: #eaf4ed; color: #34734b; }
   .e-divergencia { background: #fde8e5; color: #b4453a; box-shadow: inset 0 0 0 1px #f3c4bd; }
   .e-baixada { background: #edf0ed; color: #68766d; }
+  .dup-titulo { font-weight: 700; }
+  #notaJuntar button { margin: 6px 6px 0 0; }
+  .dup-situacao { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+  .dup-et { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #fff; color: #9a5b12; border: 1px solid #eedab4; }
+  .dup-et.ok { color: #34734b; border-color: #bcdcc7; background: #f1f8f3; }
   .e-devolvida { background: #fde2e2; color: #991b1b; box-shadow: inset 0 0 0 1px #f5b5b5; }
   .e-fazenda { background: #fff2df; color: #a76512; }
   
@@ -734,6 +739,7 @@
     </div>
     <div class="rodape-painel">
       <button type="button" class="botao-principal" id="botaoBaixarProxima" hidden title="Dar baixa: a nota sai das pendências">✓ Baixar</button>
+      <span class="sub" id="dicaBaixar" hidden></span>
       <button type="button" class="botao-sec" id="botaoSepararNota" hidden title="Vieram notas diferentes neste lançamento? A leitura separa">✂ Separar notas</button>
       <button type="button" class="botao-excluir" id="botaoExcluirNota" hidden title="Só nota lançada à mão (financeiro ou conferente), enquanto o almoxarifado não respondeu">🗑 Excluir lançamento</button>
       <div class="aviso-modal" id="notaAviso"></div>
@@ -996,12 +1002,25 @@
         $('tabelaWrap').hidden = false;
         mostrarStatusLeitura(dados.meta.leitura);
         desenhar();
+        religarNotaAberta();
       })
       .withFailureHandler(function(erro) {
         if (atualizando) { atualizando = false; atualizarLista(); mostrarAviso('Não consegui atualizar a lista (' + erro.message + '). Mostrando a última recebida.', false); return; }
         $('carregando').textContent = 'Erro ao carregar: ' + erro.message;
       })
       .getLancamentosConferencia();
+  }
+
+  // a lista foi recarregada com uma nota aberta: o painel passa a usar a versão nova dela (se não há correção sendo digitada)
+  function religarNotaAberta() {
+    if (!notaItem || $('modalNota').hidden || notaTemAlteracoes()) return;
+    const novo = dados.pendentes.concat(dados.resolvidas).filter(function(i) { return chaveItem(i) === chaveItem(notaItem); })[0];
+    if (!novo || novo === notaItem) return;
+    notaItem = novo;
+    montarDadosNota();
+    montarDivergencia(novo);
+    atualizarBotaoImprimirNota();
+    atualizarNavNota();
   }
 
   function colunasVisiveis() {
@@ -1681,12 +1700,12 @@
   function registrarImpressao(item) {
     google.script.run
       .withSuccessHandler(function(r) {
-        if (!r.ok) return;
+        if (!r.ok) { mostrarAviso('A impressão da nota #' + item.id + ' não foi registrada: ' + r.mensagem, false); return; }
         item.impressoConf = r.impressoConf;
         desenhar();
-        if (notaItem === item) atualizarBotaoImprimirNota();
+        if (notaItem === item) { atualizarBotaoImprimirNota(); atualizarNavNota(); montarJuntar(item); }
       })
-      .withFailureHandler(function() {})
+      .withFailureHandler(function(e) { mostrarAviso('A impressão da nota #' + item.id + ' não foi registrada (' + e.message + '). Imprima de novo para liberar a baixa.', false); })
       .marcarImpressoConferencia(item.id, item.linha);
   }
 
@@ -2008,9 +2027,13 @@
     }
   }
 
+  // por que o "Baixar" não aparece numa nota confirmada que ainda não foi impressa
+  function dicaImprimir(item) { return item.numFotos || item.numPedido ? '🖨 imprima para baixar' : '📎 sem documento: anexe e imprima para baixar'; }
+
   function criarBotaoAcao(item, obterArea) {
     if (!item.conferido && item.etapa !== 'Confirmada pelo almoxarifado') return null; // baixa é a última ação: só depois da confirmação do almoxarifado
     if (!item.conferido && faltaNfOficina(item)) return criar('span', 'sub alerta', '📎 anexe a nota fiscal para baixar');
+    if (!item.conferido && !item.impressoConf) return criar('span', 'sub', dicaImprimir(item));
     const botao = criar('button', item.conferido ? 'botao-desfazer' : 'botao-ok', item.conferido ? 'Desfazer' : 'Baixar');
     botao.title = item.conferido ? 'Voltar a nota para as pendências' : 'Dar baixa nesta nota';
     botao.onclick = function() { alternarConferido(item, botao, obterArea()); };
@@ -2046,7 +2069,7 @@
 
   function alternarConferido(item, botao, area, semPerguntar) {
     const marcar = !item.conferido;
-    if (marcar && !item.impressoConf && !semPerguntar && !confirm('A nota #' + item.id + ' ainda não foi impressa (imprima em "Ver documento").\n\nDar baixa mesmo assim?')) return;
+    if (marcar && !item.impressoConf) { mostrarAviso('A nota #' + item.id + ' ainda não foi impressa. Imprima para dar baixa.', false); return; }
     const texto = area ? area.value : item.obsConferencia;
     // a tela muda na hora; o servidor grava em segundo plano (se falhar, a nota volta e aparece o aviso)
     const antes = { conferido: item.conferido, dataConferencia: item.dataConferencia, confTs: item.confTs, etapa: item.etapa, obsConferencia: item.obsConferencia };
@@ -2084,7 +2107,8 @@
   function moverItem(item, paraResolvidas) {
     const origem = paraResolvidas ? dados.pendentes : dados.resolvidas;
     const destino = paraResolvidas ? dados.resolvidas : dados.pendentes;
-    const i = origem.indexOf(item);
+    // pela chave (e não pelo objeto): a lista pode ter sido recarregada com a nota aberta
+    const i = origem.findIndex(function(x) { return x === item || chaveItem(x) === chaveItem(item); });
     if (i !== -1) origem.splice(i, 1);
     destino.push(item);
     if (paraResolvidas) {
@@ -2109,10 +2133,12 @@
     const itens = Array.from(selecionados.values());
     barra.hidden = !itens.length;
     if (!itens.length) return;
-    const pend = itens.filter(function(i) { return !i.conferido && i.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(i); });
-    $('contaSelecao').textContent = itens.length + ' selecionada(s)';
+    const confirmadas = itens.filter(function(i) { return !i.conferido && i.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(i); });
+    const pend = confirmadas.filter(function(i) { return i.impressoConf; });
+    const faltaImprimir = confirmadas.length - pend.length;
+    $('contaSelecao').textContent = itens.length + ' selecionada(s)' + (faltaImprimir ? ' · ' + faltaImprimir + ' sem imprimir' : '');
     $('botaoBaixarSel').hidden = !pend.length;
-    $('botaoBaixarSel').textContent = '✓ Baixar ' + pend.length + ' confirmada(s)';
+    $('botaoBaixarSel').textContent = '✓ Baixar ' + pend.length + ' impressa(s)';
   }
 
   // imprime várias notas numa impressão só (cada uma com o seu carimbo na 1ª folha) e marca cada uma como impressa
@@ -2141,11 +2167,12 @@
 
   function baixarSelecionadas() {
     const marcadas = Array.from(selecionados.values()).filter(function(i) { return !i.conferido; });
-    const pend = marcadas.filter(function(i) { return i.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(i); });
+    const confirmadas = marcadas.filter(function(i) { return i.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(i); });
+    const pend = confirmadas.filter(function(i) { return i.impressoConf; });
     if (!pend.length) return;
-    const puladas = marcadas.length - pend.length;
-    const semImpressao = pend.filter(function(i) { return !i.impressoConf; }).length;
-    if (!confirm('Dar baixa em ' + pend.length + ' nota(s)?' + (semImpressao ? '\n\n' + semImpressao + ' ainda não foram impressas.' : '') + (puladas ? '\n\n' + puladas + ' marcada(s) ainda não confirmada(s) pelo almoxarifado ficam de fora.' : ''))) return;
+    const puladas = marcadas.length - confirmadas.length;
+    const semImpressao = confirmadas.length - pend.length;
+    if (!confirm('Dar baixa em ' + pend.length + ' nota(s)?' + (semImpressao ? '\n\n' + semImpressao + ' ainda não impressa(s) ficam de fora: imprima antes.' : '') + (puladas ? '\n\n' + puladas + ' marcada(s) ainda não confirmada(s) pelo almoxarifado ficam de fora.' : ''))) return;
     pend.forEach(function(i) { alternarConferido(i, null, null, true); });
     selecionados.clear();
     desenhar();
@@ -2473,6 +2500,54 @@
   }
 
   // Possível duplicada (a mesma nota chegou por dois caminhos): o conferente decide juntar.
+  function situacaoDup(info) {
+    const linha = criar('div', 'dup-situacao');
+    const et = function(texto, ok) { linha.appendChild(criar('span', 'dup-et' + (ok ? ' ok' : ''), texto)); };
+    if (info.baixada) et('✓ baixada' + (info.baixada !== 'sim' ? ' ' + info.baixada : ''), true);
+    et(info.almox === 'Recebido' ? '✓ confirmada' + (info.almoxPor ? ' por ' + info.almoxPor : '') : (info.almox || 'sem resposta do almoxarifado'), info.almox === 'Recebido');
+    et(info.impressa ? '🖨 impressa ' + info.impressa : '🖨 não impressa', !!info.impressa);
+    return linha;
+  }
+  function infoDe(i) { return { impressa: i.impressoConf, baixada: i.conferido ? (i.dataConferencia || 'sim') : '', almox: (i.almox && i.almox.situacao) || '', almoxPor: (i.almox && i.almox.por) || '' }; }
+
+  function botaoExcluirDup(sai, ficaId, texto) {
+    const b = criar('button', 'botao-excluir', texto);
+    b.type = 'button';
+    b.title = 'A #' + sai.id + ' vai para a aba Excluídas; fica a #' + ficaId;
+    b.onclick = function() { excluirDup(sai, ficaId, b); };
+    return b;
+  }
+
+  // Exclui a repetida (mesmo já confirmada). Se algo ficaria só nela, o servidor recusa e indica "Juntar".
+  function excluirDup(sai, ficaId, botao) {
+    const motivo = window.prompt('Excluir a nota #' + sai.id + '? Fica a #' + ficaId + '.\n\nEla sai de todas as telas e fica registrada na aba Excluídas da planilha.\n\nMotivo:', 'Duplicada da #' + ficaId);
+    if (motivo === null) return;
+    if (motivo.trim().length < 5) { mostrarAvisoNota('Escreva o motivo da exclusão (pelo menos 5 letras).', false); return; }
+    botao.disabled = true;
+    mostrarAvisoNota('Excluindo a #' + sai.id + '...', true);
+    salvamentosPendentes++;
+    google.script.run
+      .withSuccessHandler(function(r) {
+        salvamentosPendentes--;
+        if (!r.ok) { botao.disabled = false; mostrarAvisoNota(r.mensagem, false); return; }
+        const aberta = notaItem;
+        dados.pendentes = dados.pendentes.filter(function(i) { return i !== sai; });
+        ['pendentes', 'resolvidas'].forEach(function(lista) {
+          dados[lista].forEach(function(i) {
+            if (i.linha > sai.linha) i.linha--;
+            i.duplicadaDe = i.duplicadaDe.filter(function(id) { return String(id) !== String(sai.id); });
+          });
+        });
+        if (r.item) substituirItem(r.item);
+        if (aberta === sai) fecharNota(true);
+        else if (aberta) { montarJuntar(aberta); atualizarNavNota(); mostrarAvisoNota('Nota #' + sai.id + ' excluída ✓', true); }
+        desenhar();
+        mostrarAviso('Nota #' + sai.id + ' excluída (duplicada). Ficou a #' + ficaId + '.', true);
+      })
+      .withFailureHandler(function(erro) { salvamentosPendentes--; botao.disabled = false; mostrarAvisoNota('Erro: ' + erro.message, false); })
+      .excluirDuplicada(sai.id, sai.linha, ficaId, motivo.trim(), 'Conferente');
+  }
+
   function montarJuntar(item) {
     const caixa = $('notaJuntar');
     caixa.innerHTML = '';
@@ -2482,11 +2557,15 @@
     const baixadas = item.conferido ? [] : item.duplicadaDe.filter(function(id) { return !achar(dados.pendentes, id); });
     caixa.hidden = !outras.length && !baixadas.length;
     if (caixa.hidden) return;
+    caixa.appendChild(criar('div', 'dup-titulo', 'Esta nota (#' + item.id + ')'));
+    caixa.appendChild(situacaoDup(infoDe(item)));
     baixadas.forEach(function(id) {
       const o = achar(dados.resolvidas, id);
       const almoxO = o && o.almox && o.almox.situacao ? ' O almoxarifado já confirmou essa nota (' + o.almox.situacao + (o.almox.dataRecebimento ? ' em ' + o.almox.dataRecebimento : '') + (o.almox.por ? ' por ' + o.almox.por : '') + '): o carimbo vem junto.' : '';
       caixa.appendChild(criar('div', '', 'Pode ser a mesma nota que a #' + id + (o ? ' · ' + o.data + ' · NF/OS ' + (o.notaFiscal || '—') + ' · ' + (o.fornecedor || '—') + (o.valor !== null ? ' · ' + formatarValor(o.valor) : '') : '') + ', que já foi BAIXADA.' +
-        ' Se for a mesma, junte a #' + id + ' nesta (esta fica, com os documentos e os dados da #' + id + ').' + almoxO));
+        ' Se for repetida, exclua esta (a #' + id + ' fica como está). Se os documentos se completam, junte.' + almoxO));
+      caixa.appendChild(situacaoDup(Object.assign({ baixada: 'sim' }, (item.duplicadaInfo || {})[id] || (o ? infoDe(o) : {}))));
+      caixa.appendChild(botaoExcluirDup(item, id, '🗑 Excluir esta (#' + item.id + ')'));
       const bj = criar('button', 'botao-sec', 'Juntar #' + id + ' nesta nota');
       bj.type = 'button';
       bj.onclick = function() { juntar(item, o || { id: id, linha: 0, baixadaAntiga: true }, bj); };
@@ -2509,7 +2588,14 @@
     outras.forEach(function(o) {
       caixa.appendChild(criar('div', '', '#' + o.id + ' · ' + (o.origem || 'Expedição') + ' · ' + o.data + ' · NF/OS ' + (o.notaFiscal || '—') + ' · ' + (o.fornecedor || '—') + (o.valor !== null ? ' · ' + formatarValor(o.valor) : '') + ' · ' + o.etapa));
       const motivo = item.duplicadaMotivo && item.duplicadaMotivo[o.id];
+      caixa.appendChild(situacaoDup(infoDe(o)));
       if (motivo) caixa.appendChild(criar('div', 'sub', 'Por quê: ' + motivo));
+      const v = criar('button', 'botao-sec', 'Ver documento da #' + o.id);
+      v.type = 'button';
+      v.onclick = function() { verDocumentosDe(o.id, v); };
+      caixa.appendChild(v);
+      caixa.appendChild(botaoExcluirDup(o, item.id, '🗑 Excluir a #' + o.id));
+      caixa.appendChild(botaoExcluirDup(item, o.id, '🗑 Excluir esta (#' + item.id + ')'));
       const b = criar('button', 'botao-sec', 'Juntar #' + o.id + ' nesta nota');
       b.type = 'button';
       b.title = 'Os documentos e os dados que faltam aqui vêm da #' + o.id + ', que deixa de existir';
@@ -2872,7 +2958,10 @@
     $('notaAnterior').disabled = i <= 0;
     $('notaProxima').disabled = i === -1 || i >= lista.length - 1;
     $('notaPosicao').textContent = i === -1 ? '' : (i + 1) + ' de ' + lista.length;
-    const podeBaixar = notaItem && !notaItem.conferido && notaItem.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(notaItem);
+    const confirmada = notaItem && !notaItem.conferido && notaItem.etapa === 'Confirmada pelo almoxarifado' && !faltaNfOficina(notaItem);
+    const podeBaixar = confirmada && !!notaItem.impressoConf;
+    $('dicaBaixar').hidden = !confirmada || podeBaixar;
+    $('dicaBaixar').textContent = confirmada ? dicaImprimir(notaItem) : '';
     $('botaoBaixarProxima').hidden = !podeBaixar;
     $('botaoBaixarESeguir').hidden = !podeBaixar || !vizinhaDaNota(1);
   }
@@ -2887,7 +2976,7 @@
     const item = notaItem;
     if (!item || item.conferido) return;
     if (notaTemAlteracoes() && !confirm('Há correções não salvas. Dar baixa sem salvar?')) return;
-    if (!item.impressoConf && !confirm('A nota #' + item.id + ' ainda não foi impressa.\n\nDar baixa mesmo assim?')) return;
+    if (!item.impressoConf) { mostrarAvisoNota('Imprima a nota para dar baixa.', false); return; }
     const proxima = seguir === true ? vizinhaDaNota(1) : null; // calcula antes: depois da baixa ela sai da lista
     alternarConferido(item, null, null, true);
     if (proxima) { limparBlobs(); abrirNota(proxima); mostrarAvisoNota('Nota #' + item.id + ' baixada ✓', true); return; }
